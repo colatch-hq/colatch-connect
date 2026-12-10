@@ -22,6 +22,7 @@ export default async function Page() {
   const pct = Number(feePct(env));
   const links = [
     ["/team/members", "Team members", `${members} active ${members === 1 ? "login" : "logins"}`],
+    ["/team/admin/ai", "Claude AI", "The AI key for creator search and briefs (owners and admins)"],
     ["/team/integrations", "Integrations", "Email, Instagram and webhooks"],
     ["/team/notifications", "Notifications", "Every email the platform sent"],
     ["/team/audit", "Audit log", "Every decision, who made it and when"],

@@ -2288,3 +2288,13 @@ html:has(.net){scroll-padding-top:80px}
 @media (max-width:640px){.net .adm-next__acts form{flex:1}.net .adm-next__acts .btn{width:100%;justify-content:center}}
 @media (max-width:640px){.net .adm-share__legend{gap:0}.net .adm-share__legend a,.net .adm-next .link,.net .adm-funnel__name a,.net .adm-dealcell a{min-height:44px;display:inline-flex;align-items:center}}
 /* end v2 team admin */
+/* Release 1: AI creator search read-back and "widen the search" suggestions */
+.net .ai-read{border:1px solid var(--line);border-radius:var(--r-md);background:var(--paper);padding:14px 16px;box-shadow:var(--sh-1)}
+.net .ai-read__h{margin:0 0 8px;font-size:13.5px;color:var(--ink-3)}
+.net .ai-read__h b{color:var(--accent-ink);font-weight:500}
+.net .ai-read .chips{display:flex;flex-wrap:wrap;gap:6px}
+.net .ai-sugg{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.net .ai-sugg a.chip{min-height:36px;align-items:center;gap:6px;padding:6px 12px;border-radius:var(--r-pill);border:1px dashed var(--gold,#C58B2E);color:var(--accent-ink);font-size:13px;background:var(--paper)}
+.net .ai-sugg a.chip:hover{background:var(--ivory-2)}
+.net .ai-sugg a.chip b{color:var(--gold-deep,#8C5E18);font-weight:500}
+@media (max-width:640px){.net .ai-sugg a.chip{min-height:44px}}

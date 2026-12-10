@@ -38,11 +38,14 @@ export function can(role: string | null | undefined, perm: Perm): boolean {
 /** Max failed logins per key inside the window before we refuse to check the password at all. */
 export const THROTTLE = { maxFailures: 8, windowMinutes: 15 };
 
-export async function loginBlocked(key: string): Promise<boolean> {
+/** Wider limits that sit on top of the per email+IP key: one email from many IPs, and one IP trying many emails. */
+export const THROTTLE_WIDE = { perEmail: 20, perIp: 40 };
+
+export async function loginBlocked(key: string, max: number = THROTTLE.maxFailures): Promise<boolean> {
   const r = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM login_attempts WHERE key = ? AND ok = 0 AND at > now() - interval '${THROTTLE.windowMinutes} minutes'`
   ).bind(key).first();
-  return Number(r?.n || 0) >= THROTTLE.maxFailures;
+  return Number(r?.n || 0) >= max;
 }
 
 export async function recordLogin(key: string, ok: boolean) {

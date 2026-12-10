@@ -10,3 +10,6 @@ playwright-report/
 test-results/
 ci-logs
 screens-out
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+package-lock.json
