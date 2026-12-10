@@ -1,0 +1,118 @@
+
+> build
+> next build
+
+⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+Attention: Next.js now collects completely anonymous telemetry regarding usage.
+This information is used to shape Next.js' roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://nextjs.org/telemetry
+
+  ▲ Next.js 14.2.35
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully
+   Skipping validation of types
+   Skipping linting
+
+   We detected TypeScript in your project and reconfigured your tsconfig.json file for you. Strict-mode is set to false by default.
+   The following suggested values were added to your tsconfig.json. These values can be changed to fit your project's needs:
+
+   	- include was updated to add '.next/types/**/*.ts'
+
+   Collecting page data ...
+   Generating static pages (0/50) ...
+   Generating static pages (12/50) 
+   Generating static pages (24/50) 
+   Generating static pages (37/50) 
+ ✓ Generating static pages (50/50)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                              Size     First Load JS
+┌ ○ /                                    20.3 kB         108 kB
+├ ○ /_not-found                          165 B          87.4 kB
+├ ƒ /api/brief                           0 B                0 B
+├ ƒ /api/decode                          0 B                0 B
+├ ƒ /api/health                          0 B                0 B
+├ ƒ /api/match                           0 B                0 B
+├ ƒ /api/net/cron                        0 B                0 B
+├ ƒ /api/net/health                      0 B                0 B
+├ ƒ /api/request                         0 B                0 B
+├ ƒ /api/roster                          0 B                0 B
+├ ƒ /brand                               1.12 kB        88.4 kB
+├ ƒ /brand/f/[key]                       1.12 kB        88.4 kB
+├ ƒ /brand/join                          1.12 kB        88.4 kB
+├ ƒ /brand/login                         1.12 kB        88.4 kB
+├ ƒ /brand/logout                        0 B                0 B
+├ ƒ /brand/settings                      1.12 kB        88.4 kB
+├ ƒ /brief                               2.7 kB           90 kB
+├ ƒ /c/[code]                            1.12 kB        88.4 kB
+├ ƒ /c/[code]/card                       0 B                0 B
+├ ƒ /connect                             165 B          87.4 kB
+├ ƒ /creator                             1.12 kB        88.4 kB
+├ ƒ /creator/applications                1.12 kB        88.4 kB
+├ ƒ /creator/deals/[id]                  1.12 kB        88.4 kB
+├ ƒ /creator/earnings                    1.12 kB        88.4 kB
+├ ƒ /creator/f/[key]                     1.12 kB        88.4 kB
+├ ƒ /creator/login                       1.12 kB        88.4 kB
+├ ƒ /creator/logout                      0 B                0 B
+├ ƒ /creator/o/[slug]                    1.12 kB        88.4 kB
+├ ƒ /creator/pitch                       1.12 kB        88.4 kB
+├ ƒ /creator/profile                     1.12 kB        88.4 kB
+├ ƒ /creator/score                       1.12 kB        88.4 kB
+├ ƒ /creator/settings                    1.12 kB        88.4 kB
+├ ƒ /faq                                 1.12 kB        88.4 kB
+├ ƒ /go/[code]                           0 B                0 B
+├ ƒ /join                                1.12 kB        88.4 kB
+├ ƒ /login                               165 B          87.4 kB
+├ ƒ /m/[handle]                          1.12 kB        88.4 kB
+├ ƒ /pitches                             1.12 kB        88.4 kB
+├ ƒ /pitches/[id]                        1.12 kB        88.4 kB
+├ ƒ /proof/[id]                          1.12 kB        88.4 kB
+├ ƒ /r/[code]                            0 B                0 B
+├ ƒ /receipt/[token]                     1.01 kB        88.3 kB
+├ ƒ /reset/[token]                       1.12 kB        88.4 kB
+├ ƒ /reset/request                       1.12 kB        88.4 kB
+├ ○ /robots.txt                          0 B                0 B
+├ ƒ /roster/[token]                      1.12 kB        88.4 kB
+├ ƒ /s                                   5.02 kB        92.3 kB
+├ ƒ /shortlist/[token]                   1.12 kB        88.4 kB
+├ ○ /sitemap.xml                         0 B                0 B
+├ ƒ /team                                1.12 kB        88.4 kB
+├ ƒ /team/admin                          1.12 kB        88.4 kB
+├ ƒ /team/admin/ai                       1.12 kB        88.4 kB
+├ ƒ /team/audit                          1.12 kB        88.4 kB
+├ ƒ /team/brands                         1.12 kB        88.4 kB
+├ ƒ /team/campaigns                      1.12 kB        88.4 kB
+├ ƒ /team/campaigns/[id]                 1.19 kB        88.4 kB
+├ ƒ /team/cpv                            2.96 kB        90.2 kB
+├ ƒ /team/creators                       1.12 kB        88.4 kB
+├ ƒ /team/creators/[id]                  1.12 kB        88.4 kB
+├ ƒ /team/crm                            1.19 kB        88.4 kB
+├ ƒ /team/deals/[id]                     1.19 kB        88.4 kB
+├ ƒ /team/disputes                       1.12 kB        88.4 kB
+├ ƒ /team/f/[key]                        1.12 kB        88.4 kB
+├ ƒ /team/finance                        1.12 kB        88.4 kB
+├ ƒ /team/finance/export                 0 B                0 B
+├ ƒ /team/insights                       1.12 kB        88.4 kB
+├ ƒ /team/integrations                   1.12 kB        88.4 kB
+├ ƒ /team/login                          165 B          87.4 kB
+├ ƒ /team/logout                         0 B                0 B
+├ ƒ /team/members                        1.12 kB        88.4 kB
+├ ƒ /team/notifications                  1.12 kB        88.4 kB
+├ ƒ /team/referrals                      1.19 kB        88.4 kB
+├ ƒ /team/reports                        1.12 kB        88.4 kB
+├ ƒ /team/settings                       1.12 kB        88.4 kB
+├ ƒ /team/setup                          165 B          87.4 kB
+├ ƒ /team/system                         1.12 kB        88.4 kB
+└ ƒ /verify/[token]                      1.12 kB        88.4 kB
++ First Load JS shared by all            87.3 kB
+  ├ chunks/2117-b0137f6c1fc8a8d5.js      31.7 kB
+  ├ chunks/fd9d1056-790ee93443143d43.js  53.6 kB
+  └ other shared chunks (total)          1.88 kB
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
