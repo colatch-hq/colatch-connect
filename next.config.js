@@ -14,8 +14,9 @@ module.exports = {
   // Network pages were ported from a typed Astro build; type checks run in the editor, not as a deploy gate.
   typescript: { ignoreBuildErrors: true },
   eslint: { ignoreDuringBuilds: true },
-  async rewrites() {
-    return [{ source: "/connect", destination: "/connect.html" }];
+  // The old static demo (sample numbers) is retired: send its address to the real front door.
+  async redirects() {
+    return [{ source: "/connect.html", destination: "/connect", permanent: true }];
   },
   async headers() {
     return [

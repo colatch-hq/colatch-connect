@@ -463,3 +463,14 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .net .cx .note{border-radius:10px;border:0}
 .net .cx .ui-chip.on{background:var(--accent);color:var(--accent-fg);box-shadow:none}
 :root[data-theme="dark"] .cx .ui-ava{background:linear-gradient(145deg,#8A6E96,#C8962E);color:#fff}
+/* /connect front door */
+.cx-door{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:40px 20px}
+.cx-door__in{width:100%;max-width:960px;display:flex;flex-direction:column;gap:12px}
+.cx-door__logo{display:flex;align-items:center;gap:8px;margin-bottom:20px;color:var(--ink-4);font-weight:500;font-size:13px}
+.cx-door__logo img{width:120px;height:auto;display:block}
+.cx .cx-door__title{font-size:24px}
+.cx-door__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0 8px}
+.cx-door__card{padding:20px;display:flex;flex-direction:column;gap:8px}
+.cx .cx-door__sub{margin:0 0 8px;color:var(--ink-4);font-size:13px;flex:1}
+.cx-door__acts{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:760px){.cx-door{place-items:start}.cx-door__grid{grid-template-columns:minmax(0,1fr)}}
