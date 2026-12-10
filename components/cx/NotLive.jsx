@@ -2,7 +2,7 @@
 // promise, then says plainly what it needs to go live (from the Go-live map). No sample numbers on real accounts.
 // The Go-live map and Data sources pages are real: they are this registry, shown in full.
 import { PageHead, Card, Kpis, Pill, Empty } from "./parts";
-import { PAGES, FEATURES, locate } from "./nav";
+import { PAGES, FEATURES, hubFor } from "./nav";
 
 const NEED_TONE = (n) => (n.startsWith("Nothing extra") ? "done" : n.startsWith("Meta") ? "soft" : n.startsWith("A signed") ? "gold" : "out");
 const STATUS = { "Day one": ["done", "Day one"], "After its dependency": ["soft", "After its dependency"] };
@@ -67,7 +67,7 @@ export default function NotLive({ role, slug }) {
   const p = pageFor(role, slug);
   if (!p) return null;
   const f = FEATURES[p.feature] || { needs: [], status: "After its dependency" };
-  const { hub } = locate(role, slug);
+  const hub = hubFor(role, slug);
   const real = (hub?.tabs || []).filter((t) => !t.href.includes("/f/"));
   if (slug === "go-live") return <><PageHead eyebrow={hub?.label} title={p.title} sub={p.sub} /><GoLiveMap /></>;
   if (slug === "data-sources") return <><PageHead eyebrow={hub?.label} title={p.title} sub={p.sub} /><DataSources /></>;

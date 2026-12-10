@@ -33,7 +33,7 @@ export const viewport = { themeColor: "#1F1524", width: "device-width", initialS
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${ubuntu.variable} ${inter.variable} ${diodrum.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${ubuntu.variable} ${inter.variable} ${diodrum.variable}`}>
       <head>
         <link rel="preconnect" href="https://colatch.com" />
       </head>

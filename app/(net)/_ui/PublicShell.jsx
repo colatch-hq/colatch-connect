@@ -36,7 +36,7 @@ export default function PublicShell({ mode = "creator", creatorName = null, bran
   if ((isClient && brandName) || (!isClient && creatorName)) {
     const role = isClient ? "brand" : "creator";
     return (
-      <AppShell role={role} active={active || activeKey(isClient, path)} crumbs={crumbs} hubTabs={!/^\/(creator\/(deals|o)\/|shortlist\/|receipt\/)/.test(path)}
+      <AppShell role={role} active={active || activeKey(isClient, path)} crumbs={crumbs}
         user={user || { name: isClient ? brandName : creatorName, sub: isClient ? "Brand account" : "Creator" }}
         counts={counts || (isClient ? {} : { deals: moves || 0 })}>
         {hero}

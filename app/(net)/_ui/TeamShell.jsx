@@ -1,9 +1,8 @@
-// Shell for every Colatch team page: the v29 workspace shell (light sidebar with grouped menus, top bar,
-// phone tab bar) from components/cx. Same props as before, so the 21 team pages need no change.
+// Shell for every Colatch team page: the workspace shell (sidebar menu, top bar, phone tab bar) from components/cx. Same props as before, so the 21 team pages need no change.
 // Leave `title` out when the page renders its own header as the first child.
 import AppShell from "@/components/cx/AppShell";
 import { PageHead } from "@/components/cx/parts";
-import { locate } from "@/components/cx/nav";
+import { labelFor } from "@/components/cx/nav";
 import { env } from "@/lib/net/env";
 import { currentTeam } from "@/lib/net/creatorAuth";
 
@@ -31,11 +30,9 @@ export default async function TeamShell({ active, eyebrow = "Colatch Connect", t
   const key = ALIAS[active] || active;
   const counts = await teamCounts();
   const who = name || (await currentTeam().catch(() => null))?.name || "";
-  const { hub, tab } = locate("team", key);
-  const here = { label: tab?.label || hub?.label };
-  const trail = crumbs || (key === "home" ? [{ label: "Dashboard" }] : [{ href: "/team", label: "Dashboard" }, { label: here?.label || "Team" }]);
+  const trail = crumbs || (key === "home" ? [{ label: "Home" }] : [{ href: "/team", label: "Home" }, { label: labelFor("team", key) || "Team" }]);
   return (
-    <AppShell role="team" active={key} counts={counts} crumbs={trail} hubTabs={tabs}
+    <AppShell role="team" active={key} counts={counts} crumbs={trail}
       user={{ name: who || email || "Colatch team", sub: ROLE_NAME[role] ? `Colatch team · ${ROLE_NAME[role]}` : "Colatch team" }}
       search={{ action: "/team/creators", label: "Search creators", placeholder: "Search creators, handles, cities…" }}
       bell={{ href: "/team/notifications", label: "Notifications" }}>

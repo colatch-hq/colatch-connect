@@ -6,7 +6,7 @@ import { initials } from "./util";
 
 const cn = (...a) => a.filter(Boolean).join(" ");
 
-/** Page header: gold eyebrow with a foil rule, a light 40px headline (<b> = plum), a sub line and actions. */
+/** Page header: an 18px semibold title, a grey sub line and actions. The eyebrow prop is accepted but hidden in this design. */
 export function PageHead({ eyebrow, title, sub, actions, level = 1 }) {
   const H = `h${level}`;
   return (
@@ -132,7 +132,7 @@ export function ColChart({ data, fmt = String, label = "Bar chart", legend, avg 
   return (
     <div className="cx-chart">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
-        {[0, 1, 2, 3, 4].map((t) => { const yy = y((top * t) / 4); return <g key={t}><line x1={L} x2={W} y1={yy} y2={yy} stroke="rgba(31,21,36,.06)" /><text x={L - 8} y={yy + 4} textAnchor="end">{fmt((top * t) / 4)}</text></g>; })}
+        {[0, 1, 2, 3, 4].map((t) => { const yy = y((top * t) / 4); return <g key={t}><line x1={L} x2={W} y1={yy} y2={yy} stroke="var(--grid)" /><text x={L - 8} y={yy + 4} textAnchor="end">{fmt((top * t) / 4)}</text></g>; })}
         {data.map((d, i) => {
           const cur = d.cur || (!hasCur && i === data.length - 1);
           const w0 = bw * 0.6, pw = Math.min(w0, 34), px = L + i * bw + bw * 0.2 + (w0 - pw) / 2, r = pw / 2.6;

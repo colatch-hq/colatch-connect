@@ -1,5 +1,5 @@
 "use client";
-// Phone menu for the v29 shell: the hamburger, the tab bar's "More" and the scrim open/close the sidebar.
+// Browser bits of the workspace shell. Phone menu: the hamburger, the tab bar's "More" and the scrim open/close the sidebar.
 // Esc closes it, and so does following any link inside it. Desktop never needs this (the rail is always shown).
 import { useEffect } from "react";
 
@@ -30,4 +30,27 @@ export function Scrim() {
     return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("click", onClick); };
   }, []);
   return <div className="cx-scrim" aria-hidden="true" onClick={() => setOpen(false)} />;
+}
+
+/** Light/dark switch, as in the prototype. The choice is kept in this browser only (localStorage). */
+export function ThemeButton({ children }) {
+  const flip = () => {
+    const d = document.documentElement;
+    const t = d.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    d.setAttribute("data-theme", t);
+    try { localStorage.setItem("cx-theme", t); } catch {}
+  };
+  return <button type="button" className="cx-iconbtn cx-theme" aria-label="Switch light or dark theme" onClick={flip}>{children}</button>;
+}
+
+/** ⌘K / Ctrl+K focuses the search box. */
+export function SearchKeys() {
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { const q = document.getElementById("cx-q"); if (q) { e.preventDefault(); q.focus(); } }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  return null;
 }
