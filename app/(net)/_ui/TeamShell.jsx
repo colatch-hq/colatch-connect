@@ -3,7 +3,7 @@
 // Leave `title` out when the page renders its own header as the first child.
 import AppShell from "@/components/cx/AppShell";
 import { PageHead } from "@/components/cx/parts";
-import { TEAM_NAV, flat } from "@/components/cx/nav";
+import { locate } from "@/components/cx/nav";
 import { env } from "@/lib/net/env";
 import { currentTeam } from "@/lib/net/creatorAuth";
 
@@ -18,22 +18,24 @@ async function teamCounts() {
         (SELECT COUNT(*) FROM creators WHERE status <> 'blacklisted') creators,
         (SELECT COUNT(*) FROM campaigns WHERE status IN ('pending','open')) campaigns,
         (SELECT COUNT(*) FROM creator_deals WHERE stage NOT IN ('cancelled','dropped') AND pay_status NOT IN ('paid','refunded')) deals,
-        (SELECT COUNT(*) FROM bypass_reports WHERE status='open') reports`).first();
+        (SELECT COUNT(*) FROM bypass_reports WHERE status='open') reports,
+        (SELECT COUNT(DISTINCT COALESCE(NULLIF(LOWER(client_company),''), LOWER(brand))) FROM campaigns) brands`).first();
     const disputes = await env.DB.prepare("SELECT COUNT(*) n FROM disputes WHERE status NOT IN ('resolved','closed','rejected')").first().catch(() => null);
-    return { creators: r?.creators, campaigns: r?.campaigns, deals: r?.deals, reports: r?.reports, issues: Number(disputes?.n || 0) + Number(r?.reports || 0) };
+    return { brands: r?.brands, creators: r?.creators, campaigns: r?.campaigns, deals: r?.deals, reports: r?.reports, issues: Number(disputes?.n || 0) + Number(r?.reports || 0) };
   } catch {
     return {};
   }
 }
 
-export default async function TeamShell({ active, eyebrow = "Colatch Connect", title, email = "", role = "", name = "", actions = null, crumbs = null, children }) {
+export default async function TeamShell({ active, eyebrow = "Colatch Connect", title, email = "", role = "", name = "", actions = null, crumbs = null, tabs = true, children }) {
   const key = ALIAS[active] || active;
   const counts = await teamCounts();
   const who = name || (await currentTeam().catch(() => null))?.name || "";
-  const here = flat(TEAM_NAV).find((i) => i.key === key);
+  const { hub, tab } = locate("team", key);
+  const here = { label: tab?.label || hub?.label };
   const trail = crumbs || (key === "home" ? [{ label: "Dashboard" }] : [{ href: "/team", label: "Dashboard" }, { label: here?.label || "Team" }]);
   return (
-    <AppShell role="team" active={key} counts={counts} crumbs={trail}
+    <AppShell role="team" active={key} counts={counts} crumbs={trail} hubTabs={tabs}
       user={{ name: who || email || "Colatch team", sub: ROLE_NAME[role] ? `Colatch team · ${ROLE_NAME[role]}` : "Colatch team" }}
       search={{ action: "/team/creators", label: "Search creators", placeholder: "Search creators, handles, cities…" }}
       bell={{ href: "/team/notifications", label: "Notifications" }}>

@@ -11,7 +11,7 @@ import { sendBrandVerify } from "./_lib";
 import { dayText } from "../_ui/dealState";
 import { inrShort, monthSeries } from "@/lib/net/dashboard";
 import { inrFull, day } from "@/components/team/labels";
-import { PageHead, Kpis, Card, Pill, Av, WhoCell, Needs, Li, Bars, ColChart, HubTabs, Empty, FeedIcon } from "@/components/cx/parts";
+import { PageHead, Kpis, Card, Pill, Av, WhoCell, Needs, Li, Bars, ColChart, Empty, FeedIcon } from "@/components/cx/parts";
 import { recentActivity } from "@/components/cx/data";
 import { feePct } from "@/lib/net/deal";
 import { priceDeal } from "@/lib/net/pricing";
@@ -156,7 +156,6 @@ export default async function Page({ searchParams }) {
       user={{ name: me.company || me.name || me.email, sub: me.name && me.company ? me.name : "Brand account" }}
       counts={{ campaigns: kpi.live }}
       crumbs={view === "home" ? [{ label: "Home" }] : [{ label: "Home", href: "/brand" }, { label: view === "money" ? "Money" : "Campaigns" }]}>
-      <HubTabs label="Brand views" tabs={[{ href: "/brand", label: "Brand home", on: view === "home" }, { href: "/brand?view=campaigns", label: "Campaigns", on: view === "campaigns" }, { href: "/brand?view=money", label: "Money", on: view === "money" }]} />
 
       <PageHead eyebrow={`${me.company || "Your brand"} · ${today}`}
         title={view === "money" ? "Every rupee, <b>on record.</b>" : view === "campaigns" ? `${plural(campaigns.length, "campaign", "campaigns")}, <b>${kpi.live} live.</b>`

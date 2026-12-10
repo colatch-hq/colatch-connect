@@ -22,7 +22,7 @@ function activeKey(isClient, path) {
     return "home";
   }
   const map = [["/creator/applications", "deals"], ["/creator/deals", "deals"], ["/creator/o/", "briefs"], ["/creator/earnings", "earnings"],
-    ["/creator/profile", "profile"], ["/creator/score", "score"], ["/creator/settings", "settings"], ["/creator/pitch", "pitch"], ["/faq", "help"]];
+    ["/creator/profile", "profile"], ["/creator/score", "score"], ["/creator/settings", "settings"], ["/creator/pitch", "pitch"], ["/faq", "faq"]];
   if (path.includes("view=foryou")) return "briefs";
   return map.find(([p]) => path.startsWith(p))?.[1] || "home";
 }
@@ -36,7 +36,7 @@ export default function PublicShell({ mode = "creator", creatorName = null, bran
   if ((isClient && brandName) || (!isClient && creatorName)) {
     const role = isClient ? "brand" : "creator";
     return (
-      <AppShell role={role} active={active || activeKey(isClient, path)} crumbs={crumbs}
+      <AppShell role={role} active={active || activeKey(isClient, path)} crumbs={crumbs} hubTabs={!/^\/(creator\/(deals|o)\/|shortlist\/|receipt\/)/.test(path)}
         user={user || { name: isClient ? brandName : creatorName, sub: isClient ? "Brand account" : "Creator" }}
         counts={counts || (isClient ? {} : { deals: moves || 0 })}>
         {hero}

@@ -6,13 +6,15 @@
 //   ...page...
 // </AppShell>
 import Icon from "./icons";
-import { NAV, TABS, flat } from "./nav";
+import { NAV, TABS, flat, locate } from "./nav";
+import { HubTabs } from "./parts";
 import { MenuButton, Scrim } from "./ShellClient";
 
 const PRODUCT = { team: "Team desk", brand: "For brands", creator: "For creators" };
 const SIGN_OUT = { team: "/team/logout", brand: "/brand/logout", creator: "/creator/logout" };
 
-export const initials = (s) => String(s || "?").replace(/^@/, "").split(/[\s._-]+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "?";
+import { initials } from "./util";
+export { initials };
 
 function Item({ it, active, counts }) {
   const n = it.count ? counts?.[it.count] : null;
@@ -24,11 +26,17 @@ function Item({ it, active, counts }) {
   );
 }
 
-export default function AppShell({ role = "team", active = "home", user = {}, crumbs = [], counts = {}, search = null, bell = null, children }) {
+const VIEWING = { team: "Colatch team", brand: "Brand", creator: "Creator" };
+
+export default function AppShell({ role = "team", active = "home", user = {}, crumbs = [], counts = {}, search = null, bell = null, hubTabs = true, children }) {
   const nav = NAV[role] || NAV.team;
   const items = flat(nav);
   const tabs = (TABS[role] || []).map((k) => items.find((i) => i.key === k)).filter(Boolean);
-  const trail = crumbs.length ? crumbs : [{ label: items.find((i) => i.key === active)?.label || "Home" }];
+  // Pages pass a tab key; the menu highlights the hub it belongs to, and the hub's tabs sit above the page.
+  const { hub, tab } = locate(role, active);
+  const hubKey = hub?.key || active;
+  const trail = crumbs.length ? crumbs : [{ label: tab?.label || hub?.label || "Home" }];
+  const showTabs = hubTabs && hub && tab && hub.tabs.length > 1;
   return (
     <div className="cx cx-shell">
       <a className="cx-skip" href="#main">Skip to content</a>
@@ -39,13 +47,13 @@ export default function AppShell({ role = "team", active = "home", user = {}, cr
         </a>
         <nav className="cx-menu" aria-label="Main">
           {nav.map((n) => {
-            if (!n.group) return <Item key={n.key} it={n} active={active} counts={counts} />;
-            const open = n.items.some((i) => i.key === active);
+            if (!n.group) return <Item key={n.key} it={n} active={hubKey} counts={counts} />;
+            const open = n.items.some((i) => i.key === hubKey);
             const total = n.items.reduce((s, i) => s + (i.count && Number(counts?.[i.count]) > 0 ? Number(counts[i.count]) : 0), 0);
             return (
               <details key={n.group} className="cx-mg" open={open || undefined}>
                 <summary><span>{n.group}</span>{total ? <span className="cx-ct">{total}</span> : null}<i aria-hidden="true">›</i></summary>
-                <div className="cx-mgb">{n.items.map((i) => <Item key={i.key} it={i} active={active} counts={counts} />)}</div>
+                <div className="cx-mgb">{n.items.map((i) => <Item key={i.key} it={i} active={hubKey} counts={counts} />)}</div>
               </details>
             );
           })}
@@ -65,6 +73,7 @@ export default function AppShell({ role = "team", active = "home", user = {}, cr
               ? <span key={i} style={{ display: "contents" }}><a href={c.href}>{c.label}</a><span aria-hidden="true">/</span></span>
               : <b key={i} aria-current="page">{c.label}</b>)}
           </nav>
+          <span className="cx-viewing" title="You are signed in as this role"><small>Viewing as</small> <b>{role === "team" ? VIEWING.team : user.name || VIEWING[role]}</b></span>
           {search && (
             <form className="cx-search" role="search" action={search.action}>
               <Icon name="search" />
@@ -74,12 +83,12 @@ export default function AppShell({ role = "team", active = "home", user = {}, cr
           )}
           {bell && <a className="cx-iconbtn" href={bell.href} aria-label={bell.label || "Notifications"}><Icon name="bell" />{bell.dot ? <i /> : null}</a>}
         </header>
-        <main className="cx-page" id="main" tabIndex={-1}>{children}</main>
+        <main className="cx-page" id="main" tabIndex={-1}>{showTabs && <HubTabs label={hub.label} tabs={hub.tabs.map((t) => ({ href: t.href, label: t.label, on: t.key === tab.key }))} />}{children}</main>
       </div>
       <nav className="cx-tabbar" aria-label="Quick navigation">
         {tabs.map((t) => {
           const n = t.count ? Number(counts?.[t.count]) || 0 : 0;
-          return <a key={t.key} href={t.href} aria-current={t.key === active ? "page" : undefined}><Icon name={t.icon} /><span>{t.label.split(" ")[0]}</span>{n ? <i>{n}</i> : null}</a>;
+          return <a key={t.key} href={t.href} aria-current={t.key === hubKey ? "page" : undefined}><Icon name={t.icon} /><span>{t.label.split(" ")[0]}</span>{n ? <i>{n}</i> : null}</a>;
         })}
         <MenuButton className="" label="More"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg><span>More</span></MenuButton>
       </nav>

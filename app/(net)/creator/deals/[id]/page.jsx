@@ -147,7 +147,7 @@ export default async function Page({ params, searchParams }) {
   if (!me) redirect(`/creator/login?next=${encodeURIComponent(`/creator/deals/${params.id}`)}`);
   if (me.claimPending || (await claimPending(me.accountId))) {
     return (
-      <PublicShell creatorName={me.creator.name || me.creator.handle} path="/creator/applications">
+      <PublicShell creatorName={me.creator.name || me.creator.handle} path="/creator/deals/">
         <div className="panel pad"><h2>We're verifying your profile</h2>
           <p style={{ margin: 0 }}>This creator profile was already on Colatch before you joined, so the team is checking that it's yours. Deal and payment details appear here once that's done. Usually within one working day.</p></div>
       </PublicShell>
@@ -220,7 +220,7 @@ export default async function Page({ params, searchParams }) {
       <p className="small" style={{ margin: "10px 0 0" }}>{otherBy} raised a dispute on this deal about <b>{(REASONS[otherDispute.reason] || otherDispute.reason).toLowerCase()}</b>. The Colatch team is looking into it and will reply here and by email. Raising a dispute doesn't move or hold any money by itself.</p></div>
   ) : null;
   return (
-    <PublicShell creatorName={me.creator.name || me.creator.handle} path="/creator/applications" hero={hero}>
+    <PublicShell creatorName={me.creator.name || me.creator.handle} path="/creator/deals/" hero={hero}>
       <div className="cr-page cr-deal">
         {flash && <div className={`note ${tone}`}>{flash}</div>}
         <DealRail d={d} side="creator" />

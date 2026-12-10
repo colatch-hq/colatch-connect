@@ -371,3 +371,8 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--accent-2)}
 @media (max-width:900px){.cx-auth__pfoot{display:none}.cx-auth__panel .cx-eb{margin-top:16px!important}}
 .net .cx-auth__form .panel,.net .cx-auth__form .panel.pad{padding:0;background:none;border:0;box-shadow:none}
 .net .cx-auth__form .fld label{text-transform:none;letter-spacing:0;font-size:13px;font-weight:500;color:var(--ink-2)}
+.cx-viewing{display:inline-flex;align-items:baseline;gap:6px;margin-left:auto;padding:7px 12px;border:1px solid var(--line);border-radius:var(--r-btn);background:var(--paper);font-size:13px;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.cx-viewing small{color:var(--ink-4);font-size:12px}
+.cx-viewing b{font-weight:500;color:var(--accent)}
+.cx-viewing + .cx-search{margin-left:0}
+@media (max-width:900px){.cx-viewing{display:none}}

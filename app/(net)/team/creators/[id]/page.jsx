@@ -138,7 +138,7 @@ export default async function Page({ params, searchParams }) {
   ];
 
   return (
-    <TeamShell active="finder" email={me.email} role={me.role}>
+    <TeamShell active="finder" tabs={false} email={me.email} role={me.role}>
       <header className="ui-head ui-head--hero tr-hero">
         <div className="tr-hero__in">
           <div className="tr-hero__top">

@@ -228,7 +228,7 @@ export default async function Page({ params, searchParams }) {
   ];
 
   return (
-    <TeamShell active="campaigns" email={me.email} role={me.role}>
+    <TeamShell active="campaigns" tabs={false} email={me.email} role={me.role}>
       <PageHeader
         crumbs={[{ label: "Open campaigns", href: "/team/campaigns" }, { label: k.title }]}
         actions={<>

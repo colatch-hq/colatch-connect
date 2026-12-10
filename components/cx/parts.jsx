@@ -2,7 +2,7 @@
 // Titles accept the safe <b>/<em> markup from components/ui/rich.
 import { rich } from "@/components/ui/rich";
 import Icon, { kpiIcon } from "./icons";
-import { initials } from "./AppShell";
+import { initials } from "./util";
 
 const cn = (...a) => a.filter(Boolean).join(" ");
 

@@ -210,7 +210,7 @@ export default async function Page({ params, searchParams }) {
   const SIDE = { creator: "the creator", brand: "the brand", team: "the Colatch team" };
 
   return (
-    <TeamShell active="crm" email={me.email} role={me.role}>
+    <TeamShell active="crm" tabs={false} email={me.email} role={me.role}>
       <PageHeader
         crumbs={[{ label: "Creator CRM", href: "/team/crm" }, { label: name }]}
         actions={<>

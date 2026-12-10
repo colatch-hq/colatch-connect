@@ -10,7 +10,7 @@ import { blindBrand } from "@/lib/net/guard";
 import { colatchScore } from "@/lib/net/score";
 import { inrShort, monthSeries, parseWhen } from "@/lib/net/dashboard";
 import { istDay, tierProgress } from "@/components/creator/Parts";
-import { PageHead, Kpis, Card, Pill, Av, Needs, Li, DateBox, ColChart, HubTabs, Empty, FeedIcon } from "@/components/cx/parts";
+import { PageHead, Kpis, Card, Pill, Av, Needs, Li, DateBox, ColChart, Empty, FeedIcon } from "@/components/cx/parts";
 import { recentActivity } from "@/components/cx/data";
 import { brandTrust, isFeatured } from "@/lib/net/trust";
 import { nextMove, isMine } from "@/lib/net/moves";
@@ -144,7 +144,6 @@ export default async function Page({ searchParams }) {
       user={{ name: c.name || "@" + c.handle, sub: `${sc.tier} · @${c.handle}`, photo: c.profile_pic || null }}
       counts={{ deals: myMoves.length, briefs: mine.filter((x) => !applied.has(x.k.id)).length }}
       crumbs={[{ label: "Home", href: "/creator" }, ...(view === "foryou" ? [{ label: "Opportunities" }] : [])].map((x, i, a) => i === a.length - 1 ? { label: x.label } : x)}>
-      <HubTabs label="Home views" tabs={[{ href: "/creator", label: "Your move", on: view === "home" }, { href: "/creator?view=foryou", label: "For you", on: view === "foryou" }]} />
 
       <PageHead eyebrow={`${welcome ? "Welcome to Colatch" : `Hi ${first}`} · ${istDay(new Date())}`}
         title={earned6 > 0 ? `You've earned <b>${inrShort(earned6)}</b> in six months.` : mine.length ? `${mine.length} ${mine.length === 1 ? "brief fits" : "briefs fit"} <b>you, ${first}.</b>` : "Your matches land <b>here.</b>"}
