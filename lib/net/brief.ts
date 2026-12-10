@@ -1,5 +1,6 @@
 import { SKILLS, LANGUAGES, CITIES } from './match';
 import { NICHES } from './creators';
+import { callClaude, claudeConfig } from './aikey';
 
 /** Structured needs pulled out of a client's free-text brief. */
 export interface BriefNeeds {
@@ -86,7 +87,7 @@ export function rulesExtract(text: string): BriefNeeds {
 /** AI extraction with the rules result as a floor. */
 export async function extractNeeds(env: Env, text: string): Promise<{ needs: BriefNeeds; engine: 'ai' | 'rules'; note?: string }> {
   const base = rulesExtract(text);
-  if (!env.ANTHROPIC_API_KEY) return { needs: base, engine: 'rules' };
+  if (!(await claudeConfig())) return { needs: base, engine: 'rules' };
   const prompt = `You turn an Indian brand's influencer brief into structured requirements for Colatch's matching engine.
 Use ONLY these talent types (pick the ones the brief truly needs; empty if any creator works): ${SKILLS.join(', ')}.
 Niches from: ${NICHES.join(', ')}. Languages from: ${LANGUAGES.join(', ')}. Cities as plain city names (empty = anywhere).
@@ -94,14 +95,7 @@ Brief:
 """${text.slice(0, 4000)}"""
 Return ONLY JSON: {"title": short opportunity title creators see (max 8 words, no budget), "talent_types": [], "niche": [], "city": [], "languages": [], "gender": "Female"|"Male"|null, "min_followers": int|null, "max_followers": int|null, "creators_needed": int|null, "deliverables": string|null, "budget_total": int INR|null, "creator_brief": 2-4 sentence brief written for creators — what the brand wants, the vibe, deliverables, dates; never mention the client's total budget, "questions": [up to 4 things the agency must clarify with the client]}`;
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
-    });
-    const j = (await res.json()) as any;
-    if (!res.ok) throw new Error(j?.error?.message || `AI error ${res.status}`);
-    const txt: string = j.content?.map((c: any) => c.text || '').join('') || '';
+    const txt: string = await callClaude({ feature: 'brief_reading', system: 'Return only the JSON object asked for.', user: prompt, maxTokens: 900, timeoutMs: 25000 });
     const p = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
     const arr = (v: unknown, allowed?: string[]) => (Array.isArray(v) ? v.map(String).filter((x) => !allowed || allowed.includes(x)) : []);
     const num = (v: unknown) => (v == null || isNaN(Number(v)) ? null : Math.round(Number(v)));

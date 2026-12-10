@@ -1,5 +1,6 @@
 import type { IgProfile } from './meta';
 import { scrubContacts } from './guard';
+import { callClaude, claudeConfig } from './aikey';
 
 export const NICHES = ['Beauty', 'Fashion', 'Lifestyle', 'Food', 'Travel', 'Fitness', 'Health', 'Tech', 'Gaming', 'Finance', 'Education', 'Parenting', 'Comedy', 'Music', 'Dance', 'Auto', 'Sports', 'Home & Decor', 'Pets', 'Regional'];
 export const CREATOR_STATUSES = ['new', 'shortlisted', 'contacted', 'negotiating', 'onboarded', 'blacklisted'];
@@ -166,7 +167,7 @@ export function rulesReview(p: IgProfile): Review {
 /** AI review on top of the rules review. Falls back to rules when no key is set or the call fails. */
 export async function aiReview(env: Env, p: IgProfile): Promise<{ review: Review; engine: 'ai' | 'rules'; note?: string }> {
   const base = rulesReview(p);
-  if (!env.ANTHROPIC_API_KEY) return { review: base, engine: 'rules', note: 'AI key not set, so this is the rules-based review.' };
+  if (!(await claudeConfig())) return { review: base, engine: 'rules', note: 'AI key not set, so this is the rules-based review.' };
   const captions = p.recent.slice(0, 12).map((m, i) => `${i + 1}. [${m.media_product_type || m.media_type}] likes ${m.like_count ?? 0}, comments ${m.comments_count ?? 0}: ${(m.caption || '').replace(/\s+/g, ' ').slice(0, 220)}`).join('\n');
   const prompt = `You audit Instagram creators for Colatch, an Indian celebrity and influencer marketing agency. Be specific, honest and brief. Indian market, INR.
 
@@ -180,14 +181,7 @@ ${captions}
 
 Return ONLY JSON with keys: score (0-100 integer), verdict (max 8 words), summary (2-3 sentences: niche, content style, audience quality), strengths (2-4 short strings), risks (1-4 short strings, include brand-safety flags from captions if any), fit (3-5 brand categories that suit them), suggested_rate (INR range per reel as text).`;
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
-    });
-    const j = (await res.json()) as any;
-    if (!res.ok) throw new Error(j?.error?.message || `AI error ${res.status}`);
-    const text: string = j.content?.map((c: any) => c.text || '').join('') || '';
+    const text: string = await callClaude({ feature: 'creator_review', system: 'Return only the JSON object asked for.', user: prompt, maxTokens: 900, timeoutMs: 25000 });
     const parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     return {
       engine: 'ai',

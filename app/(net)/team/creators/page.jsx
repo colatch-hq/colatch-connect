@@ -7,7 +7,8 @@ import { lookupProfile, metaReady, cleanHandle } from "@/lib/net/meta";
 import { upsertFromInstagram, compact, erBand, tierFor, int, str, parseCsv, mapCsvRows, NICHES, CREATOR_STATUSES, STAGE_LABEL, PLATFORMS, PLATFORM_IDS, PLATFORM_LABEL, platformsFor } from "@/lib/net/creators";
 import { AGE_BANDS, audienceSummary } from "@/lib/net/audience";
 import { findSimilar } from "@/lib/net/lookalike";
-import { SKILLS, LANGUAGES, CITIES } from "@/lib/net/match";
+import { SKILLS, CITIES } from "@/lib/net/match";
+import { interpret, whereFor, rankRows, suggestions, logSearch, hasInput, normFields } from "@/lib/net/aisearch";
 import { creatorStatusLabel, nicheLabel, inrFull } from "@/components/team/labels";
 import { weekSeries } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, FilterBar, FilterChips, DataTable, Grid, Section, Card, AsideCard, InlineState, Pill, Split, Cell, Avatar, Pager, paginate, pageHref } from "@/components/ui";
@@ -99,26 +100,21 @@ export default async function Page({ searchParams }) {
   }
 
   const q = String(u.q ?? "").trim();
-  const fSkill = u.skill ?? "";
-  const fNiche = u.niche ?? "";
-  const fCity = u.city ?? "";
-  const fLang = u.lang ?? "";
+  // Free-text search fields (Claude reads them; keyword rules when no key). Old ?skill=&niche=&fmin= links still work.
+  const legacyFollowers = u.fmin || u.fmax ? `${u.fmin || 0} to ${u.fmax || "1 crore"}` : "";
+  const fields = normFields({
+    talent: u.talent ?? [u.skill, u.niche].filter(Boolean).join(", "),
+    name: u.name ?? "", city: u.city ?? "", language: u.lang ?? "", followers: u.followers ?? legacyFollowers,
+  });
+  const aiAsked = hasInput(fields);
   const fGender = u.gender ?? "";
-  const fMin = int(u.fmin);
-  const fMax = int(u.fmax);
   const fEr = u.er ? parseFloat(u.er) : null;
   const fStatus = u.status ?? "";
   const sort = u.sort ?? "followers";
   const where = ["status <> 'blacklisted'"];
   const args = [];
   if (q) { where.push("(handle LIKE ? OR name LIKE ? OR bio LIKE ? OR tags LIKE ? OR notes LIKE ? OR skills LIKE ? OR niche LIKE ?)"); for (let i = 0; i < 7; i++) args.push(`%${q}%`); }
-  if (fSkill) { where.push("skills LIKE ?"); args.push(`%${fSkill.split(" ")[0]}%`); }
-  if (fNiche) { where.push("niche LIKE ?"); args.push(`%${fNiche}%`); }
-  if (fCity) { where.push("city LIKE ?"); args.push(`%${fCity}%`); }
-  if (fLang) { where.push("language LIKE ?"); args.push(`%${fLang}%`); }
   if (fGender) { where.push("gender = ?"); args.push(fGender); }
-  if (fMin != null) { where.push("followers >= ?"); args.push(fMin); }
-  if (fMax != null) { where.push("followers <= ?"); args.push(fMax); }
   if (fEr != null && !isNaN(fEr)) { where.push("engagement_rate >= ?"); args.push(fEr); }
   if (fStatus === "blacklisted") { where[0] = "status = 'blacklisted'"; } else if (fStatus) { where.push("status = ?"); args.push(fStatus); }
   // Audience filters read the creator's self-reported split (creators.audience, see lib/net/audience.ts).
@@ -132,6 +128,11 @@ export default async function Page({ searchParams }) {
   if (fAge) { where.push("audience->>'core_age' = ?"); args.push(fAge); }
   // Every ticked platform must be on the creator's profile.
   for (const plat of fPf) { where.push("EXISTS (SELECT 1 FROM creator_platforms p WHERE p.creator_id = creators.id AND p.platform = ?)"); args.push(plat); }
+  // Everything above is the "base" the suggestions keep; the AI-read fields go on last.
+  const base = { where: [...where], args: [...args] };
+  const t0 = Date.now();
+  const ai = aiAsked ? await interpret(fields).catch(() => null) : null;
+  if (ai) { const w = whereFor(ai.filters); where.push(...w.where); args.push(...w.args); }
   const order = sort === "er" ? "engagement_rate DESC NULLS LAST" : sort === "quality" ? "quality_score DESC NULLS LAST" : sort === "new" ? "created_at DESC" : "followers DESC NULLS LAST";
   let rows = [];
   let total = 0;
@@ -144,13 +145,34 @@ export default async function Page({ searchParams }) {
       // Lookalike mode: rank creators like @handle (lib/net/lookalike.ts); the other filters still apply.
       seed = await env.DB.prepare("SELECT * FROM creators WHERE handle = ?").bind(fLike).first();
       if (seed) rows = (await findSimilar(env, seed, { limit: 200, where: where.slice(1), args })).map((r) => ({ ...r.creator, _score: r.score, _why: r.why }));
-    } else rows = (await env.DB.prepare(`SELECT * FROM creators WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT 200`).bind(...args).all()).results ?? [];
+    } else {
+      rows = (await env.DB.prepare(`SELECT * FROM creators WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${ai ? 400 : 200}`).bind(...args).all()).results ?? [];
+      // With a free-text search and the default sort, the best matches come first (talent hits, then synonyms, city, language).
+      if (ai && sort === "followers") rows = rankRows(rows, ai.filters).slice(0, 200); else rows = rows.slice(0, 200);
+    }
     pf = await platformsFor(env, rows.map((r) => r.id));
     total = (await env.DB.prepare("SELECT COUNT(*) n FROM creators").first())?.n ?? 0;
     // Stored statuses outside the standard list (e.g. "active") still get a filter option.
     extraStatuses = ((await env.DB.prepare("SELECT DISTINCT status FROM creators WHERE status IS NOT NULL").all().catch(() => ({ results: [] }))).results ?? []).map((r) => r.status).filter((x) => x && !CREATOR_STATUSES.includes(x));
   } catch (e) { dbErr = e instanceof Error ? e.message : String(e); }
-  const filtered = Boolean(q || fSkill || fNiche || fCity || fLang || fGender || fMin != null || fMax != null || fEr != null || fStatus || fAud || fACity || fAge || fPf.length || fLike);
+  let matched = rows.length, sugg = [];
+  if (ai && !dbErr && !seed) {
+    matched = Number((await env.DB.prepare(`SELECT COUNT(*) n FROM creators WHERE ${where.join(" AND ")}`).bind(...args).first().catch(() => null))?.n ?? rows.length);
+    sugg = await suggestions(ai.filters, base, matched).catch(() => []);
+    await logSearch(me.email, ai.mode, ai.filters, matched, Date.now() - t0);
+  }
+  const addHref = (add) => {
+    const sp = new URLSearchParams();
+    for (const [key, val] of Object.entries(u)) if (!["ok", "err", "lerr", "page", "skill", "niche", "fmin", "fmax", "talent", "city", "followers"].includes(key)) [].concat(val).forEach((x) => x !== "" && x != null && sp.append(key, String(x)));
+    sp.set("talent", fields.talent); sp.set("city", fields.city); sp.set("followers", fields.followers);
+    if (add.talent) sp.set("talent", [fields.talent, add.talent].filter(Boolean).join(", "));
+    if (add.city) sp.set("city", [fields.city, add.city].filter(Boolean).join(", "));
+    if (add.followers === "") sp.delete("followers");
+    for (const k of [...sp.keys()]) if (!sp.get(k)) sp.delete(k);
+    return `/team/creators?${sp.toString()}#finder`;
+  };
+  const fmtN = (n) => (n == null ? "" : compact(n));
+  const filtered = Boolean(q || aiAsked || fGender || fEr != null || fStatus || fAud || fACity || fAge || fPf.length || fLike);
   const initials = (s) => String(s).replace(/[^a-z0-9]/gi, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
   const flash = u.err || u.ok;
   const lb = lookup ? erBand(lookup.engagement_rate, lookup.followers) : null;
@@ -201,6 +223,7 @@ export default async function Page({ searchParams }) {
       <span className="tr-person"><Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={40} />
         <Cell title={<>{c.name || c.handle}{c.verified ? " ✓" : ""}</>} sub={<span>@{c.handle}</span>} /></span>
     ) },
+    ...(ai && !seed ? [{ key: "match", label: "Why it matched", render: (c) => <span className="small">{c._why || <span className="muted">bio or tags</span>}</span> }] : []),
     ...(seed ? [{ key: "why", label: "Why similar", render: (c) => <span className="tr-simwhy"><span className="sim-score sm">{c._score}<small>/100</small></span> <span className="small">{c._why}</span></span> }] : []),
     { key: "talent", label: "Talent · niche", render: (c) => (<>
       <span className="tr-why">{(c.skills || "").split(",").filter(Boolean).slice(0, 2).map((s) => <span key={s} className="tag">{s.trim()}</span>)}{c.niche && <span className="tag">{nicheLabel(c.niche.split(",")[0])}</span>}</span>
@@ -280,12 +303,12 @@ export default async function Page({ searchParams }) {
       <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${total} creators in the database`}
         sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "Showing the first 200. Narrow the filters." : "Filter by talent, niche, city, language, size, audience and platforms."}>
         <form className="panel filters" method="get">
-          <div className="fld"><label htmlFor="f-team-creators-q-1">Search</label><input id="f-team-creators-q-1" name="q" defaultValue={q} placeholder="Name, handle, bio, tag…" /></div>
-          <div className="fld"><label htmlFor="f-team-creators-skill-2">Talent</label><select id="f-team-creators-skill-2" name="skill" defaultValue={fSkill}><option value="">Any</option>{SKILLS.map((s) => <option key={s}>{s}</option>)}</select></div>
-          <div className="fld"><label htmlFor="f-team-creators-niche-3">Niche</label><select id="f-team-creators-niche-3" name="niche" defaultValue={fNiche}><option value="">Any</option>{NICHES.map((s) => <option key={s}>{s}</option>)}</select></div>
-          <div className="fld"><label htmlFor="f-team-creators-city-4">City</label><input id="f-team-creators-city-4" name="city" list="cities" defaultValue={fCity} placeholder="Any" /></div>
-          <div className="fld"><label htmlFor="f-team-creators-lang-5">Language</label><select id="f-team-creators-lang-5" name="lang" defaultValue={fLang}><option value="">Any</option>{LANGUAGES.map((s) => <option key={s}>{s}</option>)}</select></div>
-          <div className="fld"><label htmlFor="f-team-creators-fmin">Followers</label><div className="row" style={{ gap: 6, flexWrap: "nowrap" }}><input id="f-team-creators-fmin" name="fmin" aria-label="Minimum followers" defaultValue={u.fmin ?? ""} placeholder="Min" /><input name="fmax" aria-label="Maximum followers" defaultValue={u.fmax ?? ""} placeholder="Max" /></div></div>
+          <div className="fld"><label htmlFor="f-tc-talent">Talent or niche</label><input id="f-tc-talent" name="talent" defaultValue={fields.talent} placeholder="gym guys, dancers, food bloggers…" /></div>
+          <div className="fld"><label htmlFor="f-tc-name">Name or @handle</label><input id="f-tc-name" name="name" defaultValue={fields.name} placeholder="Any" /></div>
+          <div className="fld"><label htmlFor="f-tc-city">City</label><input id="f-tc-city" name="city" list="cities" defaultValue={fields.city} placeholder="Bombay, Pune…" /></div>
+          <div className="fld"><label htmlFor="f-tc-lang">Language</label><input id="f-tc-lang" name="lang" defaultValue={fields.language} placeholder="Hindi, Gujarati…" /></div>
+          <div className="fld"><label htmlFor="f-tc-followers">Followers</label><input id="f-tc-followers" name="followers" defaultValue={fields.followers} placeholder="50k to 2 lakh, micro, 1M+" /></div>
+          <div className="fld"><label htmlFor="f-team-creators-q-1">Anything else</label><input id="f-team-creators-q-1" name="q" defaultValue={q} placeholder="Bio, tag, note…" /></div>
           <button className="btn plum" type="submit">Search</button>
           <div className="fld"><label htmlFor="f-team-creators-gender-6">Gender</label><select id="f-team-creators-gender-6" name="gender" defaultValue={fGender}><option value="">Any</option>{["Female", "Male", "Other"].map((s) => <option key={s}>{s}</option>)}</select></div>
           <div className="fld"><label htmlFor="f-team-creators-er-7">Min engagement %</label><input id="f-team-creators-er-7" name="er" defaultValue={u.er ?? ""} placeholder="e.g. 2" /></div>
@@ -304,6 +327,20 @@ export default async function Page({ searchParams }) {
           </div>
         </form>
         <datalist id="cities">{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
+        {ai && (
+          <div className="ai-read tr-gap" data-testid="ai-read">
+            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : "Read by Claude"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
+            <div className="chips">
+              {ai.filters.niches.length > 0 && <span className="tag">Talent: {ai.filters.niches.join(", ")}</span>}
+              {ai.filters.names.length > 0 && <span className="tag">Name: {ai.filters.names.join(", ")}</span>}
+              {ai.filters.cities.length > 0 && <span className="tag">City: {ai.filters.cities.join(", ")}</span>}
+              {ai.filters.languages.length > 0 && <span className="tag">Language: {ai.filters.languages.join(", ")}</span>}
+              {(ai.filters.followersMin != null || ai.filters.followersMax != null) && <span className="tag">Followers: {ai.filters.followersMin != null ? fmtN(ai.filters.followersMin) : "any"} to {ai.filters.followersMax != null ? fmtN(ai.filters.followersMax) : "any"}</span>}
+            </div>
+            {ai.note && <p className="hint" style={{ margin: "8px 0 0" }}>{ai.note}{(me.role === "owner" || me.role === "admin") && ai.mode === "keyword" ? <> <a className="link" href="/team/admin/ai">Set up Claude</a></> : null}</p>}
+            {sugg.length > 0 && <div className="ai-sugg"><span className="hint">Widen the search:</span>{sugg.map((s) => <a key={s.label} className="chip" href={addHref(s.add)}>{s.label} <b>+{s.extra.toLocaleString("en-IN")}</b></a>)}</div>}
+          </div>
+        )}
 
         {fLike && !seed && !dbErr && <div className="note bad tr-gap">No creator @{fLike} in the database yet. Look them up on Instagram above, then search again.</div>}
         {!seed && <div className="tr-gap"><FilterBar label="Sort creators">

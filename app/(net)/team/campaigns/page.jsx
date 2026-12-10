@@ -11,6 +11,7 @@ import { inr } from "@/lib/net/creators";
 import { scrubContacts } from "@/lib/net/guard";
 import { weekSeries } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, FilterBar, FilterChips, DataTable, Grid, Section, Card, AsideCard, InlineState, Pill, Tags, Split, Cell, Figure, Pager, paginate, pageHref } from "@/components/ui";
+import { claudeConfig } from "@/lib/net/aikey";
 
 export const metadata = { title: "Open campaigns", robots: { index: false, follow: false } };
 
@@ -38,6 +39,7 @@ async function readBrief(fd) {
 }
 
 export default async function Page({ searchParams }) {
+  const aiOn = !!(await claudeConfig().catch(() => null));
   const me = await requireTeam();
   const tab = searchParams?.tab ?? "all";
   let camps = [];
@@ -145,7 +147,7 @@ export default async function Page({ searchParams }) {
                 <div className="fld"><label htmlFor="f-team-campaigns-brand-2">Brand <span className="opt">— optional</span></label><input id="f-team-campaigns-brand-2" name="brand" /></div>
               </div>
               <button className="btn plum" style={{ marginTop: 14 }}>Read brief →</button>
-              {!env.ANTHROPIC_API_KEY && <p className="hint" style={{ margin: "10px 0 0" }}>No AI key is set, so keyword rules read the brief. Add <code className="k">ANTHROPIC_API_KEY</code> in Vercel for full AI reading.</p>}
+              {!aiOn && <p className="hint" style={{ margin: "10px 0 0" }}>No Claude key is set, so keyword rules read the brief. An owner or admin can add it in <a className="link" href="/team/admin/ai">Admin › Claude AI</a>.</p>}
             </form>
           </Card>
         </Section>
