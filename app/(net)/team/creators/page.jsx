@@ -8,7 +8,7 @@ import { upsertFromInstagram, compact, erBand, tierFor, int, str, parseCsv, mapC
 import { AGE_BANDS, audienceSummary } from "@/lib/net/audience";
 import { findSimilar } from "@/lib/net/lookalike";
 import { SKILLS, CITIES } from "@/lib/net/match";
-import { interpret, whereFor, rankRows, suggestions, logSearch, hasInput, normFields } from "@/lib/net/aisearch";
+import { interpret, whereFor, rankRows, scoreSql, suggestions, logSearch, hasInput, normFields } from "@/lib/net/aisearch";
 import { creatorStatusLabel, nicheLabel, inrFull } from "@/components/team/labels";
 import { weekSeries } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, FilterBar, FilterChips, DataTable, Grid, Section, Card, AsideCard, InlineState, Pill, Split, Cell, Avatar, Pager, paginate, pageHref } from "@/components/ui";
@@ -113,7 +113,9 @@ export default async function Page({ searchParams }) {
   const sort = u.sort ?? "followers";
   const where = ["status <> 'blacklisted'"];
   const args = [];
-  if (q) { where.push("(handle LIKE ? OR name LIKE ? OR bio LIKE ? OR tags LIKE ? OR notes LIKE ? OR skills LIKE ? OR niche LIKE ?)"); for (let i = 0; i < 7; i++) args.push(`%${q}%`); }
+  // % _ and \ in what was typed are matched literally, not as wildcards.
+  const qLike = `%${q.slice(0, 120).replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+  if (q) { where.push("(handle LIKE ? OR name LIKE ? OR bio LIKE ? OR tags LIKE ? OR notes LIKE ? OR skills LIKE ? OR niche LIKE ?)"); for (let i = 0; i < 7; i++) args.push(qLike); }
   if (fGender) { where.push("gender = ?"); args.push(fGender); }
   if (fEr != null && !isNaN(fEr)) { where.push("engagement_rate >= ?"); args.push(fEr); }
   if (fStatus === "blacklisted") { where[0] = "status = 'blacklisted'"; } else if (fStatus) { where.push("status = ?"); args.push(fStatus); }
@@ -131,7 +133,9 @@ export default async function Page({ searchParams }) {
   // Everything above is the "base" the suggestions keep; the AI-read fields go on last.
   const base = { where: [...where], args: [...args] };
   const t0 = Date.now();
-  const ai = aiAsked ? await interpret(fields).catch(() => null) : null;
+  // How many creators this search could return at all: with none, Claude isn't asked (no cost for an empty database).
+  const poolN = aiAsked ? Number((await env.DB.prepare(`SELECT COUNT(*) n FROM creators WHERE ${where.join(" AND ")}`).bind(...args).first().catch(() => null))?.n ?? -1) : -1;
+  const ai = aiAsked ? await interpret(fields, { actor: me.id, pool: poolN }).catch(() => null) : null;
   if (ai) { const w = whereFor(ai.filters); where.push(...w.where); args.push(...w.args); }
   const order = sort === "er" ? "engagement_rate DESC NULLS LAST" : sort === "quality" ? "quality_score DESC NULLS LAST" : sort === "new" ? "created_at DESC" : "followers DESC NULLS LAST";
   let rows = [];
@@ -146,9 +150,16 @@ export default async function Page({ searchParams }) {
       seed = await env.DB.prepare("SELECT * FROM creators WHERE handle = ?").bind(fLike).first();
       if (seed) rows = (await findSimilar(env, seed, { limit: 200, where: where.slice(1), args })).map((r) => ({ ...r.creator, _score: r.score, _why: r.why }));
     } else {
-      rows = (await env.DB.prepare(`SELECT * FROM creators WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${ai ? 400 : 200}`).bind(...args).all()).results ?? [];
-      // With a free-text search and the default sort, the best matches come first (talent hits, then synonyms, city, language).
-      if (ai && sort === "followers") rows = rankRows(rows, ai.filters).slice(0, 200); else rows = rows.slice(0, 200);
+      // With a free-text search and the default sort, Postgres ranks every match (talent hits, then synonyms, city,
+      // language) before the limit, so the best match is never cut off. rankRows() then only adds "why it matched".
+      if (ai && sort === "followers") {
+        const sc = scoreSql(ai.filters);
+        rows = (await env.DB.prepare(`SELECT * FROM creators WHERE ${where.join(" AND ")} ORDER BY (${sc.expr}) DESC, followers DESC NULLS LAST, id ASC LIMIT 200`).bind(...args, ...sc.args).all()).results ?? [];
+        rows = rankRows(rows, ai.filters);
+      } else {
+        rows = (await env.DB.prepare(`SELECT * FROM creators WHERE ${where.join(" AND ")} ORDER BY ${order}, id ASC LIMIT 200`).bind(...args).all()).results ?? [];
+        if (ai) rows = rows.map((r) => ({ ...r, _why: rankRows([r], ai.filters)[0]._why }));
+      }
     }
     pf = await platformsFor(env, rows.map((r) => r.id));
     total = (await env.DB.prepare("SELECT COUNT(*) n FROM creators").first())?.n ?? 0;
@@ -329,7 +340,7 @@ export default async function Page({ searchParams }) {
         <datalist id="cities">{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
         {ai && (
           <div className="ai-read tr-gap" data-testid="ai-read">
-            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : "Read by Claude"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
+            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : ai.mode === "rules" ? "Understood instantly" : "Read by Claude"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
             <div className="chips">
               {ai.filters.niches.length > 0 && <span className="tag">Talent: {ai.filters.niches.join(", ")}</span>}
               {ai.filters.names.length > 0 && <span className="tag">Name: {ai.filters.names.join(", ")}</span>}

@@ -1,14 +1,14 @@
 // One login for everyone. The email decides where you land: Colatch team → /team, brand → /brand, creator → /creator.
-// Each account type keeps its own table, session cookie and throttling; this page only finds which one the email
-// belongs to. If the same email is on more than one, team wins, then brand, then creator (the old per-type login
-// pages still work for the others).
+// Each account type keeps its own table, session cookie and throttling. The three tables are looked up together, and
+// the password is checked against every account that uses the email (team first, then brand, then creator), so a
+// person with, say, a brand and a creator account on one email can still sign in to whichever the password opens.
 import { redirect } from "next/navigation";
 import { SplitAuth } from "@/components/ui";
 import Flash, { flashUrl } from "../_ui/flash";
 import { env } from "@/lib/net/env";
 import { currentTeam, currentBrand, currentCreator, startTeamSession, startBrandSession, startCreatorSession } from "@/lib/net/creatorAuth";
 import { audit } from "@/lib/net/security";
-import { checkLogin, TOO_MANY } from "../reset/_lib";
+import { checkLoginAny, TOO_MANY } from "../reset/_lib";
 
 export const metadata = { title: "Log in", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -23,13 +23,10 @@ async function login(fd) {
   "use server";
   const email = String(fd.get("email") ?? "").trim().toLowerCase().slice(0, 254);
   const password = String(fd.get("password") ?? "");
-  let hit = null;
-  if (email) for (const k of KINDS) {
-    const row = await env.DB.prepare(k.sql).bind(email).first().catch(() => null);
-    if (row) { hit = { ...k, row }; break; }
-  }
-  // Unknown emails still cost a full password hash, so timing reveals nothing about which emails exist.
-  const res = await checkLogin(hit?.kind || "team", email, password, hit?.row || null);
+  // All three lookups at once, so response time doesn't show which table an email is in.
+  const rows = email ? await Promise.all(KINDS.map((k) => env.DB.prepare(k.sql).bind(email).first().catch(() => null))) : [];
+  const candidates = KINDS.map((k, i) => (rows[i] ? { ...k, row: rows[i] } : null)).filter(Boolean);
+  const { res, hit } = await checkLoginAny(email, password, candidates);
   if (res === "blocked") redirect(flashUrl("/login", "err", TOO_MANY));
   if (res !== "ok" || !hit) redirect(flashUrl("/login", "err", "Wrong email or password."));
   const id = hit.row.id;

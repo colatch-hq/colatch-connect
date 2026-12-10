@@ -9,14 +9,14 @@
 import { env } from './env';
 import { callClaude, claudeConfig } from './aikey';
 
-export const PROMPT_VERSION = 'v1';
+export const PROMPT_VERSION = 'v2';
 export type Fields = { talent?: string; name?: string; city?: string; language?: string; followers?: string };
 export type Filters = {
   names: string[]; niches: string[]; relatedNiches: string[];
   cities: string[]; relatedCities: string[]; languages: string[];
   followersMin: number | null; followersMax: number | null;
 };
-export type Interpretation = { filters: Filters; mode: 'ai' | 'keyword' | 'cache'; note?: string };
+export type Interpretation = { filters: Filters; mode: 'ai' | 'keyword' | 'cache' | 'rules'; note?: string };
 
 const EMPTY: Filters = { names: [], niches: [], relatedNiches: [], cities: [], relatedCities: [], languages: [], followersMin: null, followersMax: null };
 const clip = (s: unknown, n = 120) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
@@ -121,6 +121,41 @@ export function localInterpret(raw: Fields): Filters {
   };
 }
 
+/**
+ * True when the local rules fully understand what was typed, so Claude isn't needed (and isn't paid for).
+ * Every talent word must be a known niche, every city and language a known name, and any follower text must parse.
+ * Names are always taken as typed. Words the rules don't know ("anchor", "luxury lifestyle") go to Claude.
+ */
+export function rulesSuffice(raw: Fields): boolean {
+  const f = normFields(raw);
+  const talentOk = parts(f.talent).every((p) => {
+    const w = p.toLowerCase().replace(/\b(guys|girls|creators?|influencers?|people|bloggers?|vloggers?|content)\b/g, '').trim();
+    return !w || Object.keys(NICHE_SYN).some((k) => new RegExp(`^${k}s?$`).test(w));
+  });
+  const cityOk = parts(f.city).every((c) => !!CITY_ALIASES[c.toLowerCase()]);
+  const langOk = parts(f.language).every((l) => !!LANG_ALIASES[l.toLowerCase()]);
+  const fl = parseFollowers(f.followers);
+  const folOk = !f.followers || fl.min != null || fl.max != null;
+  return talentOk && cityOk && langOk && folOk;
+}
+
+/** JSON Schema for Anthropic structured outputs. Our own validateFilters() still checks every value afterwards. */
+export const FILTER_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['names', 'niches', 'relatedNiches', 'cities', 'relatedCities', 'languages', 'followersMin', 'followersMax'],
+  properties: {
+    names: { type: 'array', items: { type: 'string' } },
+    niches: { type: 'array', items: { type: 'string' } },
+    relatedNiches: { type: 'array', items: { type: 'string' } },
+    cities: { type: 'array', items: { type: 'string' } },
+    relatedCities: { type: 'array', items: { type: 'string' } },
+    languages: { type: 'array', items: { type: 'string' } },
+    followersMin: { type: ['integer', 'null'] },
+    followersMax: { type: ['integer', 'null'] },
+  },
+} as const;
+
 // ------------------------------------------------------------------ validating what Claude returns
 const SAFE = /^[\p{L}\p{N} .&'()+\-]{1,40}$/u;
 const strList = (v: unknown, max: number) => (Array.isArray(v) ? uniq(v.filter((x) => typeof x === 'string').map((x) => x.trim()).filter((x) => SAFE.test(x))).slice(0, max) : []);
@@ -165,36 +200,58 @@ async function sha(text: string) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Understands the typed fields. Uses the 24-hour cache, then Claude, then the local rules. */
-export async function interpret(raw: Fields): Promise<Interpretation> {
+/**
+ * Understands the typed fields. Rules first; Claude only for words the rules don't know; the 24-hour cache before
+ * any Claude call. `opts.actor` counts against the per-person daily cap; `opts.pool` is how many creators the search
+ * could possibly return (0 = don't spend a Claude call on an empty database).
+ */
+export async function interpret(raw: Fields, opts: { actor?: string | null; pool?: number } = {}): Promise<Interpretation> {
   const f = normFields(raw);
   const local = localInterpret(f);
+  if (rulesSuffice(f)) return { filters: local, mode: 'rules' };
+  if (opts.pool === 0) return { filters: local, mode: 'keyword', note: 'No creators in the database yet, so Claude was not asked. Import creators to search them.' };
   const cfg = await claudeConfig().catch(() => null);
-  if (!cfg) return { filters: local, mode: 'keyword', note: 'No Claude key is set, so this is keyword search.' };
+  if (!cfg) return { filters: local, mode: 'keyword', note: 'No Claude key is set, so words the rules do not know are searched as typed.' };
   const ckey = await sha(JSON.stringify([PROMPT_VERSION, cfg.model, f.talent.toLowerCase(), f.name.toLowerCase(), f.city.toLowerCase(), f.language.toLowerCase(), f.followers.toLowerCase()]));
   const hit = await env.DB.prepare("SELECT filters FROM ai_search_cache WHERE key = ? AND at > now() - interval '24 hours'").bind(ckey).first().catch(() => null);
   if (hit?.filters) {
     const v = validateFilters(typeof hit.filters === 'string' ? JSON.parse(hit.filters) : hit.filters);
-    if (v) return { filters: v, mode: 'cache' };
+    if (v) return { filters: pinExplicit(v, f, local), mode: 'cache' };
   }
   try {
     const user = JSON.stringify({ talent: f.talent, name: f.name, city: f.city, language: f.language, followers: f.followers });
-    const text = await callClaude({ feature: 'creator_search', system: SYSTEM, user, maxTokens: 500, timeoutMs: 8000 });
+    const text = await callClaude({ feature: 'creator_search', system: SYSTEM, user, maxTokens: 512, timeoutMs: 8000, schema: FILTER_SCHEMA, actor: opts.actor });
     const v = validateFilters(extractJson(text));
     if (!v) return { filters: local, mode: 'keyword', note: 'Claude gave an answer we could not use, so this is keyword search.' };
-    // Typed numbers are parsed exactly by our own rules when they can be; names are always taken as typed.
-    const fl = parseFollowers(f.followers);
-    if (fl.min != null || fl.max != null) { v.followersMin = fl.min; v.followersMax = fl.max; }
-    v.names = local.names;
-    if (!f.talent) { v.niches = []; v.relatedNiches = []; }
-    if (!f.city) { v.cities = []; v.relatedCities = []; }
-    if (!f.language) v.languages = [];
     await env.DB.prepare('INSERT INTO ai_search_cache (key, filters) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET filters = EXCLUDED.filters, at = now()')
       .bind(ckey, JSON.stringify(v)).run().catch(() => {});
-    return { filters: v, mode: 'ai' };
+    return { filters: pinExplicit(v, f, local), mode: 'ai' };
   } catch (e: any) {
     return { filters: local, mode: 'keyword', note: `${e?.message || 'Claude is not reachable.'} Showing keyword search.` };
   }
+}
+
+/**
+ * Claude may add synonyms and suggestions, but never overrides what the user typed exactly: follower numbers our
+ * rules can parse, names, and any city or language the rules recognise stay as typed (Claude's extra places and
+ * languages only become "widen the search" suggestions). Empty fields stay empty.
+ */
+export function pinExplicit(v: Filters, f: Required<Fields>, local: Filters): Filters {
+  const out = { ...v };
+  const fl = parseFollowers(f.followers);
+  if (fl.min != null || fl.max != null) { out.followersMin = fl.min; out.followersMax = fl.max; }
+  if (!f.followers) { out.followersMin = null; out.followersMax = null; }
+  out.names = local.names;
+  if (!f.talent) { out.niches = []; out.relatedNiches = []; }
+  if (!f.city) { out.cities = []; out.relatedCities = []; }
+  else if (parts(f.city).every((c) => !!CITY_ALIASES[c.toLowerCase()])) {
+    const extra = v.cities.filter((c) => !local.cities.some((x) => x.toLowerCase() === c.toLowerCase()));
+    out.cities = local.cities;
+    out.relatedCities = uniq([...local.relatedCities, ...v.relatedCities, ...extra]).filter((c) => !local.cities.some((x) => x.toLowerCase() === c.toLowerCase())).slice(0, 6);
+  }
+  if (!f.language) out.languages = [];
+  else if (parts(f.language).every((l) => !!LANG_ALIASES[l.toLowerCase()])) out.languages = local.languages;
+  return out;
 }
 
 // ------------------------------------------------------------------ SQL
@@ -227,6 +284,34 @@ export function whereFor(f: Filters, override: Partial<Filters> = {}): { where: 
   if (g.followersMin != null) { where.push('followers >= ?'); args.push(g.followersMin); }
   if (g.followersMax != null) { where.push('followers <= ?'); args.push(g.followersMax); }
   return { where, args };
+}
+
+/**
+ * The ranking score as SQL, so Postgres orders every match before the LIMIT (ranking 400 rows in JavaScript could
+ * miss the best match at row 401). Same weights as rankRows(): talent/niche hit 3, tags or bio hit 1, city 1,
+ * language 1, exact name/handle 5, verified 0.5, quality up to 1.
+ */
+export function scoreSql(f: Filters): { expr: string; args: any[] } {
+  const parts: string[] = [], args: any[] = [];
+  for (const n of f.niches.slice(0, 12)) {
+    parts.push("(CASE WHEN COALESCE(skills,'') LIKE ? OR COALESCE(niche,'') LIKE ? THEN 3 WHEN COALESCE(tags,'') LIKE ? OR COALESCE(bio,'') LIKE ? OR COALESCE(bio_pitch,'') LIKE ? THEN 1 ELSE 0 END)");
+    args.push(like(n), like(n), like(n), like(n), like(n));
+  }
+  if (f.cities.length) {
+    parts.push(`(CASE WHEN ${f.cities.map(() => "COALESCE(city,'') LIKE ? OR COALESCE(state,'') LIKE ?").join(' OR ')} THEN 1 ELSE 0 END)`);
+    for (const c of f.cities) args.push(like(c), like(c));
+  }
+  if (f.languages.length) {
+    parts.push(`(CASE WHEN ${f.languages.map(() => "COALESCE(language,'') LIKE ?").join(' OR ')} THEN 1 ELSE 0 END)`);
+    for (const l of f.languages) args.push(like(l));
+  }
+  for (const n of f.names.slice(0, 6)) {
+    const h = n.replace(/^@/, '').toLowerCase();
+    parts.push('(CASE WHEN lower(COALESCE(name,\'\')) = ? OR lower(COALESCE(handle,\'\')) = ? THEN 5 ELSE 0 END)');
+    args.push(n.toLowerCase(), h);
+  }
+  parts.push('(CASE WHEN verified = 1 THEN 0.5 ELSE 0 END)', 'LEAST(1, COALESCE(quality_score, 0) / 100.0)');
+  return { expr: parts.join(' + '), args };
 }
 
 /** Rank: exact niche/talent hits, then synonyms in tags and bio, then verified, quality and size. */
