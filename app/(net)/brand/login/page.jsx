@@ -37,7 +37,7 @@ export default async function Page({ searchParams }) {
   if (await currentBrand()) redirect(safe(next));
   return (
     <PublicShell mode="client" path="/brand/login" flush>
-      <SplitAuth panel={BRAND_PANEL} intro={{ eyebrow: "Welcome back", title: "Log in to your <b>brand desk</b>.", sub: "Your campaigns, creators and payments in one place." }}>
+      <SplitAuth role="brand" switcher top={<>New brand? <a href="/brand/join">Create an account</a></>} panel={BRAND_PANEL} intro={{ eyebrow: "Welcome back", title: "Log in to your <b>brand desk</b>.", sub: "Your campaigns, creators and payments in one place." }}>
         <form className="panel pad" action={login}>
           <input type="hidden" name="next" value={next} />
           <div style={{ marginBottom: 14 }}><Flash sp={searchParams} /></div>

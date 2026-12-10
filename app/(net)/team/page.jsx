@@ -7,17 +7,16 @@ import { requireTeam } from "./_guard";
 import { env } from "@/lib/net/env";
 import { newToken } from "@/lib/net/tokens";
 import { audit } from "@/lib/net/security";
-import { inr } from "@/lib/net/creators";
 import { formatIST } from "@/lib/net/brief";
 import { DEMO_INSERTS, DEMO_DELETES } from "./demo";
-import { inrKpi, inrFull } from "@/components/team/labels";
-import { loadDashboard, monthSeries, weekSeries, stageGroups, buildEvents, buildNeeds, moneyMoving, dealOfDay, greeting, longDay, shortDay, parseWhen, inrShort, istDayStart } from "@/lib/net/dashboard";
+import { inrFull } from "@/components/team/labels";
+import { loadDashboard, monthSeries, stageGroups, buildEvents, buildNeeds, greeting, longDay, inrShort, istDayStart } from "@/lib/net/dashboard";
 import { reminderCfg } from "@/lib/net/jobs";
-import { TopBar, BigFigure, DealCard, Stat, MoneyStrip, NeedsTable, WeekList } from "@/components/dash/Parts";
-import { Bars, Donut, Spark, Split, ringColor } from "@/components/dash/Charts";
-import Clock from "@/components/dash/Clock";
+import { PageHead, Kpis, Card, Pill, WhoCell, Li, DateBox, Bars, ColChart, Empty, FeedIcon } from "@/components/cx/parts";
+import { recentActivity, shortLabel } from "@/components/cx/data";
+import { compact } from "@/lib/net/creators";
 
-export const metadata = { title: "Network overview", robots: { index: false, follow: false } };
+export const metadata = { title: "Dashboard", robots: { index: false, follow: false } };
 
 async function loadDemo() {
   "use server";
@@ -85,129 +84,132 @@ export default async function Page({ searchParams }) {
   // Dashboard aggregates (read-only) and the pure shapes built from them.
   const dash = await loadDashboard(env.DB, now);
   const fees = monthSeries(dash.booked, now, 12);
-  const feeChange = fees.priorTotal > 0 ? ((fees.total - fees.priorTotal) / fees.priorTotal) * 100 : null;
   const moves = openDeals.map((d) => nextMove(d));
   const groups = stageGroups(moves);
-  const signups = weekSeries(dash.signups.map((r) => r.created_at), now, 12);
-  const signups12 = signups.reduce((a, b) => a + b, 0);
-  const appsWaiting = newApps.reduce((a, x) => a + Number(x.n || 0), 0);
   const dayStart = istDayStart(now);
   const week = buildEvents({ openDeals, toPay, drafts, owed, shoots: dash.shoots, from: dayStart, to: dayStart + 7 * 864e5, now, draftDueDays: reminderCfg().draftDueDays });
-  const today = week.filter((e) => e.t < dayStart + 864e5);
   const needs = buildNeeds({ toPay, toVerify, unfunded, drafts, newApps, owed, pitchReqs, now, fmt: formatIST });
-  const money = moneyMoving({ toPay, openDeals, now });
-  const deal = dealOfDay(openDeals, now);
-  const dealMove = deal ? nextMove(deal) : null;
-  const dealLive = deal ? parseWhen(deal.go_live_date) : null;
   const first = String(me.name || "").trim().split(/\s+/)[0] || String(me.email || "").split(/[@._-]/)[0].replace(/^./, (c) => c.toUpperCase()) || "there";
-  const paidMonth = Number(k.paid_month_paise ?? 0) / 100;
 
-  const nPay = toPay.length, nDraft = drafts.length, nChase = unfunded.length;
+  // v29 home extras (read-only): money in motion, top earners, best posts and the activity feed.
+  const motion = openDeals.reduce((a, d) => a + (Number(d.fee) || 0), 0);
+  const earners = await many(`SELECT c.id, c.name, c.handle, c.niche, c.profile_pic, c.verified, SUM(d.fee) AS total
+    FROM creator_deals d JOIN creators c ON c.id=d.creator_id WHERE d.pay_status='paid' AND d.fee > 0
+    GROUP BY c.id, c.name, c.handle, c.niche, c.profile_pic, c.verified ORDER BY SUM(d.fee) DESC LIMIT 5`);
+  const posts = await many(`SELECT d.id, d.brand, d.deliverable, d.actual_views, c.name, c.handle, c.profile_pic, c.verified, k.title AS ktitle
+    FROM creator_deals d JOIN creators c ON c.id=d.creator_id LEFT JOIN campaigns k ON k.id=d.campaign_id
+    WHERE d.actual_views > 0 AND d.live_at IS NOT NULL AND d.live_at >= datetime('now','-45 days') ORDER BY d.actual_views DESC LIMIT 4`);
+  const feed = await recentActivity(env, { limit: 6, inr: inrShort, hrefFor: (r) => `/team/deals/${r.deal_id}` });
+  const thisMonth = fees.months[11], lastMonth = fees.months[10];
+  const oldestDraft = needs.filter((n) => n.type === "draft" && n.since).sort((a, b) => a.since - b.since)[0];
+  const TASK = { payout: (n) => (n.action === "Send" ? "Send payout" : "Release payout"), verify: () => "Verify live post", unpaid: () => "Chase payment", draft: () => "Review draft", applicants: () => "Review applicants", late: () => "Send shortlist", owed: () => "Send shortlist", pitch: () => "Confirm pitch" };
+  const STAGE = { payout: ["solid", "Live"], verify: ["solid", "Live"], unpaid: ["gold", "Brand to pay"], draft: ["gold", "Draft submitted"], applicants: ["out", "Applicants"], late: ["bad", "Shortlist late"], owed: ["out", "Shortlisting"], pitch: ["soft", "Pitch request"] };
+  const DEAL_NEED = new Set(["payout", "verify", "unpaid", "draft"]);
+  const shown = needs.slice(0, 8);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const isOwner = me.role === "owner";
 
   return (
-    <TeamShell active="home" title="Network <b>overview</b>" email={me.email} role={me.role}>
-      <div className="dsh">
-        <TopBar crumb="Network overview" day={longDay(now)} action={<a className="dsh-new" href="/team/campaigns#new"><span aria-hidden="true">+</span> New opportunity</a>} />
-        <div className="dsh-flash"><Flash sp={searchParams} /></div>
-        {Number(k.reports_n) > 0 && (
-          <div className="note bad dsh-flash">
-            <b>{k.reports_n} open off-platform {Number(k.reports_n) === 1 ? "report" : "reports"}.</b> Someone says they were asked to deal outside Colatch. <a className="link" href="/team/reports">Review reports →</a>
-          </div>
-        )}
+    <TeamShell active="home" email={me.email} role={me.role} name={me.name}>
+      <Flash sp={searchParams} />
+      {Number(k.reports_n) > 0 && (
+        <div className="note bad">
+          <b>{plural(Number(k.reports_n), "open off-platform report", "open off-platform reports")}.</b> Someone says they were asked to deal outside Colatch. <a className="cx-link" href="/team/reports">Review reports</a>
+        </div>
+      )}
+      <PageHead eyebrow={longDay(now)}
+        title={motion > 0 ? `${greeting(now)}. <b>${inrShort(motion)}</b> is moving through the desk.` : `${greeting(now)}, ${first}. <b>The desk is quiet.</b>`}
+        sub={needs.length ? "Money first, then drafts, shortlists and payouts owed today. Click any row to open it." : "No payouts, drafts or shortlists are waiting. New briefs and deals show up here as they come in."}
+        actions={<><a className="cx-btn" href="/team/creators">Find creators</a><a className="cx-btn gold" href="/team/campaigns">Open campaigns</a></>} />
 
-        <div className="dsh-hero">
-          <div className="dsh-greet">
-            <p className="dsh-eye"><i aria-hidden="true" />{shortDay(now)}<span className="sep" aria-hidden="true" /><span className="ist">{greeting(now) === "Good morning" ? "Morning" : greeting(now) === "Good afternoon" ? "Afternoon" : "Evening"} desk · Indian time</span></p>
-            <h1 className="dsh-greet__h">{greeting(now)}, <span className="nm">{first}</span>.</h1>
-            {money.span === "none" ? (
-              <div className="dsh-figure"><span className="dsh-figure__lead">Today is looking like a quiet day.</span></div>
-            ) : (
-              <div className="dsh-figure">
-                <span className="dsh-figure__lead">{money.span === "day" ? "Today" : "This week"} is looking like a</span>
-                <BigFigure value={money.total} />
-                <span className="dsh-figure__lead">{money.span}.</span>
+      <Kpis label="The desk at a glance" items={[
+        { feat: true, label: "Money in motion", value: inrShort(motion), title: inrFull(motion), foot: plural(openDeals.length, "open deal", "open deals"), href: "/team/crm" },
+        { label: `Fees booked, ${thisMonth.label}`, value: inrShort(thisMonth.total), title: inrFull(thisMonth.total), chip: `vs ${inrShort(lastMonth.total)} in ${lastMonth.label}`, href: "/team/finance" },
+        { label: "Drafts to review", value: drafts.length, foot: oldestDraft ? `oldest since ${shortLabel(oldestDraft.since)}` : "none waiting", href: "/team/crm" },
+        { label: "Live posts", value: Number(k.live_n ?? 0), foot: `${plural(Number(k.open_n ?? 0), "open brief", "open briefs")} · ${Number(k.creators_n ?? 0)} creators`, href: "/team/campaigns" },
+      ]} />
+
+      <div className="cx-grid">
+        <div className="cx-stack">
+          <Card id="needs" title="Needs the team today" flush extra={<span className="cx-muted cx-small">{needs.length ? `${needs.length} open · most urgent first` : "All clear"}</span>}>
+            {shown.length ? (
+              <div className="cx-tw">
+                <table className="cx-dt cards">
+                  <thead><tr><th>Task</th><th>For</th><th>Since</th><th>Stage</th><th aria-label="Open" /></tr></thead>
+                  <tbody>{shown.map((n) => {
+                    const [who, brand] = String(n.what).split(" × ");
+                    const isDeal = DEAL_NEED.has(n.type);
+                    const [tone, stage] = STAGE[n.type] || ["soft", n.label];
+                    return (
+                      <tr key={n.key} className="go" title={n.next}>
+                        <td className="first"><a className="cx-rowlink" href={n.whatHref}><b>{(TASK[n.type] || (() => n.label))(n)}</b></a></td>
+                        <td>{isDeal ? <WhoCell name={who} seed={who} sub={[n.amount ? inrShort(n.amount) : null, brand].filter(Boolean).join(" · ")} /> : <WhoCell name={n.what} square seed={n.what} sub={n.next} />}</td>
+                        <td className="cx-num" data-l="Since">{n.since ? shortLabel(n.since) : "—"}</td>
+                        <td><Pill tone={tone}>{stage}</Pill></td>
+                        <td className="chev" aria-hidden="true">›</td>
+                      </tr>
+                    );
+                  })}</tbody>
+                </table>
+                {needs.length > shown.length && <p className="cx-small cx-muted" style={{ margin: "10px 12px 2px" }}>{needs.length - shown.length} more in <a className="cx-link" href="/team/crm">Deals</a> and <a className="cx-link" href="/team/campaigns">Campaigns</a>.</p>}
               </div>
-            )}
-            <p className="dsh-figure__note">
-              {money.span === "day" && <>Creator fees on {plural(money.payN, "payout", "payouts")} ready to send or approve{money.liveN ? <> and {plural(money.liveN, "post", "posts")} going live today</> : null}.</>}
-              {money.span === "week" && <>Nothing moves today. Creator fees on {plural(money.liveN, "post", "posts")} going live in the next 7 days.</>}
-              {money.span === "none" && <>No payouts are ready and no posts go live in the next 7 days.</>}
-            </p>
-            <p className="dsh-greet__sub">
-              {nPay + nDraft + nChase === 0 ? <>Nothing urgent: no payouts, drafts or unpaid brands. </> : <>
-                <a className="hl" href="/team?need=money#needs">{plural(nPay, "payout", "payouts")}</a> to send, <a className="hl" href="/team?need=drafts#needs">{plural(nDraft, "draft", "drafts")}</a> waiting, <a className="hl" href="/team?need=money#needs">{plural(nChase, "brand", "brands")}</a> to chase. </>}
-              {appsWaiting + owed.length > 0 && <><a className="hl" href="/team?need=briefs#needs">{appsWaiting ? plural(appsWaiting, "applicant", "applicants") + " to review" : plural(owed.length, "shortlist", "shortlists") + " owed"}</a>{appsWaiting && owed.length ? <> and {plural(owed.length, "shortlist", "shortlists")} owed</> : null}. </>}
-              Everything else can wait.
-            </p>
-            <div className="dsh-greet__cta">
-              <a className="btn-foil" href="/team/crm">Open the money queue <span aria-hidden="true">→</span></a>
-              <a className="dsh-ghost" href="/team/creators">See the network <span aria-hidden="true">→</span></a>
-            </div>
+            ) : <Empty title="Nothing needs the team right now.">Payouts, drafts, unpaid brands and shortlists owed land here, most urgent first.</Empty>}
+          </Card>
+
+          <div className="cx-two">
+            <Card title="Fees booked by month">
+              <ColChart data={fees.months.slice(-6).map((m, i, a) => ({ label: m.label, v: m.total, cur: i === a.length - 1 }))} fmt={inrShort} label="Creator fees booked per month, terms accepted" />
+              <p className="cx-small cx-muted" style={{ margin: "6px 0 0" }}>Dark bar is this month so far. Creator fees on deals whose terms were accepted.</p>
+            </Card>
+            <Card title="Best posts, last 45 days">
+              {posts.length ? <div className="cx-list">{posts.map((p) => (
+                <Li key={p.id} href={`/team/deals/${p.id}`}>
+                  <WhoCell name={p.name || "@" + p.handle} photo={p.profile_pic} verified={!!p.verified} sub={`${p.brand || "Brand"} × ${String(p.name || p.handle).split(" ")[0]}: ${p.ktitle || p.deliverable || "post"}`} />
+                  <span className="cx-amt">{compact(p.actual_views)}</span>
+                </Li>
+              ))}</div> : <Empty title="No posts tracked yet.">Views show here once a live post's numbers are recorded on its deal.</Empty>}
+            </Card>
           </div>
-          <DealCard deal={deal} move={dealMove} goLive={dealLive ? shortDay(dealLive.t) : null} />
         </div>
 
-        <Clock today={today} week={week} now={now} />
-
-        <div className="dsh-stats">
-          <Stat featured label="Fees booked · last 12 months" period={fees.months[11].label + " ’" + String(fees.months[11].year).slice(2)}
-            foot={<span title={inrFull(paidMonth)}>{inrKpi(paidMonth)} paid to creators this month, from the ledger</span>}>
-            <div className="dsh-stat__row">
-              <div className="dsh-stat__value gold" title={inrFull(fees.total)}>{inrShort(fees.total)}</div>
-              {feeChange != null ? <span className="dsh-delta">{feeChange >= 0 ? "↑" : "↓"} {Math.abs(feeChange).toFixed(1)}%<small>vs prior 12 months</small></span> : <span className="dsh-delta quiet">First 12 months</span>}
-            </div>
-            <Bars months={fees.months} label="Creator fees booked per month, terms accepted" fmt={inrFull} />
-          </Stat>
-          <Stat label="Open deals" foot={<><span className="dsh-chip">{k.live_n ?? 0} live</span> posts up, payout pending</>}>
-            <div className="dsh-stat__split">
-              <div className="dsh-stat__value">{openDeals.length}</div>
-              <Donut parts={groups} label="Open deals by stage" />
-            </div>
-            <ul className="dsh-legend">{groups.map((g, i) => <li key={g.key}><i style={{ background: ringColor(i) }} />{g.label} <b>{g.n}</b></li>)}</ul>
-          </Stat>
-          <Stat label="Applicants this week" period={`${k.open_n ?? 0} open`}>
-            <div className="dsh-stat__value">{k.apps_week ?? 0}</div>
-            <Split label="Briefs and applicants" parts={[
-              { label: "New to review", n: appsWaiting, href: "/team/campaigns" },
-              { label: "Shortlists owed", n: owed.length, href: "/team/campaigns" },
-              { label: "Open briefs", n: Number(k.open_n ?? 0), href: "/team/campaigns" },
-              { label: "To approve", n: Number(k.pending_n ?? 0), href: "/team/campaigns" },
-            ]} />
-          </Stat>
-          <Stat label="Creators" period={`${k.accounts_n ?? 0} with login`} foot={<><span className="dsh-chip">+{signups12}</span> joined in 12 weeks</>}>
-            <div className="dsh-stat__value">{k.creators_n ?? 0}</div>
-            <Spark values={signups} label="Creators joined per week, last 12 weeks" />
-          </Stat>
-        </div>
-
-        <MoneyStrip rows={dash.ledger} now={now} paidMonth={paidMonth} />
-
-        <div className="dsh-cols">
-          <NeedsTable needs={needs} now={now} filter={String(searchParams?.need ?? "")} links={[
-            ...(toPay.length + toVerify.length + unfunded.length + drafts.length > 0 ? [{ href: "/team/crm", label: "All deals in the CRM" }] : []),
-            ...(newApps.length + owed.length + pitchReqs.length > 0 ? [{ href: "/team/campaigns", label: "All briefs" }] : []),
-          ]} />
-          <div className="dsh-side">
-            <WeekList events={week} now={now} />
-            <section className="dsh-card" aria-labelledby="dsh-team-h">
-              <div className="dsh-card__head"><div><h2 id="dsh-team-h" className="dsh-card__title"><span className="dsh-dot" aria-hidden="true" />Team</h2><p className="dsh-card__sub">{plural(team.length, "member", "members")}</p></div><a className="dsh-more" href="/team/members">Manage</a></div>
-              <div className="dsh-team">
-                <ul className="dsh-team__list">{team.map((t) => <li key={t.email}><span className="dsh-av" aria-hidden="true">{String(t.name || t.email || "?").trim()[0]?.toUpperCase()}</span><span className="who"><b>{t.name || t.email}</b><span>{t.role}</span></span></li>)}</ul>
-                <a className="btn sm" href="/team/members">Manage members and roles</a>
-                <div className="lbl dsh-team__lbl">Share links</div>
-                <p className="small dsh-team__p">Brands post a brief: <code className="k">{origin}/brief</code></p>
-                <p className="small dsh-team__p">Creators join free: <code className="k">{origin}/join</code></p>
-                {me.role === "owner" && <><div className="lbl dsh-team__lbl">Demo data</div>
-                <p className="hint dsh-team__p">One festive Bhangra campaign with four creators and three deals (paid, live, draft in review), so you can click through every screen. All rows are named DEMO and ids start with demo-.</p>
-                <div className="row">
-                  <form action={loadDemo}><button className="btn sm">{k.demo_n ? "Reload demo data" : "Load demo data"}</button></form>
-                  {k.demo_n > 0 && <form action={removeDemo}><button className="btn sm danger">Remove demo data</button></form>}
-                  {k.demo_n > 0 && <a className="btn sm" href="/team/campaigns/demo-camp-1">Open demo campaign</a>}
-                </div></>}
+        <div className="cx-stack">
+          <Card title="Top earners via Colatch">
+            {earners.length ? <div className="cx-list">{earners.map((c, i) => (
+              <Li key={c.id} href={`/team/creators/${c.id}`}>
+                <span className="cx-rank">{i + 1}</span>
+                <WhoCell name={c.name || "@" + c.handle} photo={c.profile_pic} verified={!!c.verified} sub={c.niche ? String(c.niche).split(",").map((x) => x.trim().replace(/^./, (ch) => ch.toUpperCase())).slice(0, 2).join(" · ") : "@" + c.handle} />
+                <span className="cx-amt" title={inrFull(Number(c.total))}>{inrShort(Number(c.total))}</span>
+              </Li>
+            ))}</div> : <Empty title="No payouts yet.">Creators paid through Colatch are ranked here by what they've earned.</Empty>}
+          </Card>
+          <Card title="Deals by stage">
+            <Bars label="Open deals by stage" rows={groups.map((g) => ({ label: g.label, n: g.n }))} />
+          </Card>
+          <Card title="Coming up">
+            {week.length ? <div className="cx-list">{week.slice(0, 5).map((e, i) => (
+              <Li key={i} href={e.href}><DateBox t={e.t} /><div className="cx-grow"><b>{e.title}</b><small>{e.sub}</small></div></Li>
+            ))}</div> : <Empty title="Nothing dated in the next 7 days.">Go-live dates, draft deadlines, shoots and shortlist deadlines appear here.</Empty>}
+          </Card>
+          <Card title="Latest activity">
+            {feed.length ? <div className="cx-feed">{feed.map((f, i) => (
+              <Li key={i} href={f.href}><FeedIcon kind={f.kind} /><div className="cx-grow"><b>{f.text}</b><small>{f.sub}</small></div></Li>
+            ))}</div> : <Empty title="No deal activity yet.">Drafts, approvals, posts going live and payouts appear here as they happen.</Empty>}
+          </Card>
+          <Card title="Team" extra={<a className="cx-link cx-small" href="/team/members">Manage</a>}>
+            <div className="cx-list">{team.map((t) => (
+              <Li key={t.email}><WhoCell name={t.name || t.email} seed={t.email} sub={t.role} /></Li>
+            ))}</div>
+            <p className="cx-small" style={{ margin: "12px 0 4px" }}>Brands post a brief: <code>{origin}/brief</code></p>
+            <p className="cx-small" style={{ margin: 0 }}>Creators join free: <code>{origin}/join</code></p>
+            {isOwner && <>
+              <p className="cx-small cx-muted" style={{ margin: "14px 0 8px" }}>Demo data: one festive campaign with four creators and three deals, all named DEMO, so you can click through every screen.</p>
+              <div className="cx-acts">
+                <form action={loadDemo}><button className="cx-btn sm">{k.demo_n ? "Reload demo data" : "Load demo data"}</button></form>
+                {k.demo_n > 0 && <form action={removeDemo}><button className="cx-btn sm">Remove demo data</button></form>}
+                {k.demo_n > 0 && <a className="cx-btn sm" href="/team/campaigns/demo-camp-1">Open demo campaign</a>}
               </div>
-            </section>
-          </div>
+            </>}
+          </Card>
         </div>
       </div>
     </TeamShell>

@@ -32,7 +32,7 @@ export default async function Page({ searchParams }) {
   const joinHref = `/join${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   return (
     <PublicShell path="/creator/login" flush>
-      <SplitAuth
+      <SplitAuth role="creator" switcher top={<>New here? <a href="/join">Join free</a></>}
         panel={{
           eyebrow: "Colatch for creators",
           title: "Brand briefs that <em>fit you</em>, and fees that arrive.",

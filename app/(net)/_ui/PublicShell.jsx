@@ -1,3 +1,4 @@
+import AppShell from "../../../components/cx/AppShell";
 // Header + footer for the creator- and brand-facing pages.
 // Signed-in creators get a 4-item tab bar on phones (Home, Deals, Earnings, Profile); every other
 // destination (Score, Pitch, Settings, Log out) stays in the header on desktop and in the footer menu on phones.
@@ -10,8 +11,39 @@ const ICON = {
   me: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" stroke="currentColor" strokeWidth="1.5" /><path d="M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>,
 };
 
-export default function PublicShell({ mode = "creator", creatorName = null, brandName = null, path = "", hero = null, narrow = false, flush = false, moves = 0, children }) {
+// Signed-in creators and brands get the v29 workspace shell (AppShell) instead of the public header.
+function activeKey(isClient, path) {
+  if (isClient) {
+    if (path.startsWith("/brand/settings")) return "settings";
+    if (path.startsWith("/brief")) return "brief";
+    if (path.startsWith("/pitches")) return "ideas";
+    if (path.includes("view=campaigns")) return "campaigns";
+    if (path.includes("view=money")) return "money";
+    return "home";
+  }
+  const map = [["/creator/applications", "deals"], ["/creator/deals", "deals"], ["/creator/o/", "briefs"], ["/creator/earnings", "earnings"],
+    ["/creator/profile", "profile"], ["/creator/score", "score"], ["/creator/settings", "settings"], ["/creator/pitch", "pitch"], ["/faq", "help"]];
+  if (path.includes("view=foryou")) return "briefs";
+  return map.find(([p]) => path.startsWith(p))?.[1] || "home";
+}
+
+export default function PublicShell({ mode = "creator", creatorName = null, brandName = null, path = "", hero = null, narrow = false, flush = false, moves = 0, active = null, user = null, counts = null, crumbs = [], children }) {
   const isClient = mode === "client";
+  // Full-bleed sign-in pages (SplitAuth) carry their own lockup and links: no public header or footer.
+  if (flush && !((isClient && brandName) || (!isClient && creatorName))) {
+    return <><a className="skip" href="#main">Skip to content</a><main id="main" tabIndex={-1} className="ui-flush">{hero}{children}</main></>;
+  }
+  if ((isClient && brandName) || (!isClient && creatorName)) {
+    const role = isClient ? "brand" : "creator";
+    return (
+      <AppShell role={role} active={active || activeKey(isClient, path)} crumbs={crumbs}
+        user={user || { name: isClient ? brandName : creatorName, sub: isClient ? "Brand account" : "Creator" }}
+        counts={counts || (isClient ? {} : { deals: moves || 0 })}>
+        {hero}
+        {narrow ? <div className="cx-narrow cx-stack">{children}</div> : children}
+      </AppShell>
+    );
+  }
   const on = (p, exact = false) => (exact ? path === p : path.startsWith(p)) ? "on" : "";
   const creatorLinks = [
     ["/creator", "Home", true], ["/creator/applications", "My deals"], ["/creator/earnings", "Earnings"], ["/creator/score", "Score"],

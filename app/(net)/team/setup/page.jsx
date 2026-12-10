@@ -53,8 +53,7 @@ export default async function Page({ searchParams }) {
   const locked = !setupCode();
   return (
     <main id="main" tabIndex={-1} className="ui-flush">
-      <SplitAuth className="adm-auth"
-        top={<a className="adm-lock" href="/team/login" aria-label="Colatch Connect team desk"><svg className="em" aria-hidden="true"><use href="#emblem-foil" /></svg><svg className="wm" aria-hidden="true"><use href="#wordmark" /></svg><small>Connect · Team</small></a>}
+      <SplitAuth role="team" className="adm-auth"
         panel={{
             eyebrow: "Colatch Connect · Team desk",
             title: "Every brief, deal and <em>rupee</em> on one desk.",

@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import PublicShell from "../_ui/PublicShell";
 import Flash, { flashUrl } from "../_ui/flash";
-import { MoveRow, AllClear } from "../_ui/Moves";
 import { env } from "@/lib/net/env";
 import { currentBrand } from "@/lib/net/creatorAuth";
 import { nextMove, isMine } from "@/lib/net/moves";
@@ -12,13 +11,13 @@ import { sendBrandVerify } from "./_lib";
 import { dayText } from "../_ui/dealState";
 import { inrShort, monthSeries } from "@/lib/net/dashboard";
 import { inrFull, day } from "@/components/team/labels";
-import { PageHeader, KpiStrip, ChartCard, Bars, Split, Grid, Section, AsideCard, DataTable, Cell, Figure, Pill } from "@/components/ui";
-import { Facts } from "@/components/brand/Facts";
+import { PageHead, Kpis, Card, Pill, Av, WhoCell, Needs, Li, Bars, ColChart, HubTabs, Empty, FeedIcon } from "@/components/cx/parts";
+import { recentActivity } from "@/components/cx/data";
 import { feePct } from "@/lib/net/deal";
 import { priceDeal } from "@/lib/net/pricing";
 import { dealValue, sumValue } from "@/lib/net/value";
 
-export const metadata = { title: "My campaigns", robots: { index: false } };
+export const metadata = { title: "Brand home", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
 const STATUS = { pending: "In review", rejected: "Not taken on", draft: "Draft", open: "Open", shortlisting: "Shortlisting", live: "Live", closed: "Closed", completed: "Completed", cancelled: "Cancelled" };
@@ -113,112 +112,149 @@ export default async function Page({ searchParams }) {
     { label: "Done", n: byStatus(["closed", "completed", "cancelled", "rejected"]) },
   ];
   const perCamp = (cid) => ({ decide: apps.filter((a) => a.campaign_id === cid).length, booked: deals.filter((d) => d.campaign_id === cid).length });
-  const TONE = { open: "done", live: "plum", shortlisting: "wait", draft: "wait", pending: "wait", closed: "off", completed: "off", cancelled: "off" };
+  const PTONE = { open: "done", live: "solid", shortlisting: "soft", draft: "soft", pending: "soft", closed: "out", completed: "out", cancelled: "out", rejected: "out" };
   const name = String(me.name || "there").replace(/[<>&"]/g, "");
   const hour = Number(new Date(now).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", hour12: false }));
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const today = new Date(now).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "short", year: "numeric" });
 
-  const hero = (
-    <PageHeader variant="hero" eyebrow={`${me.company || "Your brand"} · ${today}`}
-      title={`${hello}, ${name}. <b>Here's what needs you.</b>`}
-      sub={mineCount ? `${mineCount} ${mineCount === 1 ? "thing is" : "things are"} waiting on you. Approve creators, review drafts and see every payment you've made, across all your campaigns.` : "Approve creators, review drafts and see every payment you've made, across all your campaigns."}
-      meta={[
-        { label: "Waiting on you", value: mineCount },
-        { label: "Waiting on others", value: waiting.length },
-      ]} />
-  );
-
-  const campColumns = [
-    { key: "title", label: "Campaign", render: (k) => <Cell eyebrow={k.brand || undefined} title={k.title || k.brand} sub={k.created_at ? `Sent ${day(k.created_at)}` : undefined} /> },
-    { key: "status", label: "Status", primary: true, render: (k) => {
-      const c = perCamp(k.id);
-      return <span className="ui-pills"><Pill tone={TONE[k.status] || "quiet"}>{STATUS[k.status] || k.status}</Pill>{c.decide > 0 && <Pill tone="mine">{c.decide} to approve</Pill>}</span>;
-    } },
-    { key: "booked", label: "Booked", num: true, render: (k) => <Figure value={perCamp(k.id).booked} note="creators" /> },
-    { key: "deadline", label: "Deadline", num: true, render: (k) => (k.deadline ? dayText(k.deadline) : "—") },
-    { key: "links", label: "Links", labelHidden: true, render: (k) => (k.share_token ? <a className="link v2b-tap" href={`/receipt/${k.share_token}`}>Receipt</a> : null) },
+  const view = ["campaigns", "money"].includes(searchParams?.view) ? searchParams.view : "home";
+  const nCreators = apps.length + mine.length;
+  const feed = await recentActivity(env, { scope: { campaignIds: ids }, limit: 5, inr: inrShort, hrefFor: (r) => link(r.campaign_id) });
+  const needs = [
+    ...decide.map(([cid, n]) => ({ title: `${n} ${n === 1 ? "creator" : "creators"} to approve`, sub: byId[cid]?.title, href: link(cid) })),
+    ...mine.map(({ d, m }) => ({ title: `${m.forBrand}: ${d.cname || (d.chandle ? "@" + d.chandle : "creator")}`, sub: byId[d.campaign_id]?.title, href: link(d.campaign_id) })),
   ];
-  const ledgerColumns = [
-    { key: "at", label: "Date", render: (r) => <Cell title={when(r.at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })} sub={LEDGER[r.kind]} /> },
-    { key: "amount", label: "Amount", num: true, primary: true, render: (r) => <Figure value={`${r.kind === "brand_refund_sent" ? "−" : ""}${formatPaise(Number(r.amount_paise))}`} /> },
-    { key: "campaign", label: "Campaign", render: (r) => byId[r.campaign_id]?.title || "—" },
-    { key: "utr", label: "Bank ref", render: (r) => (r.utr ? `…${String(r.utr).slice(-4)}` : "—") },
-  ];
+  const campRow = (k) => {
+    const c = perCamp(k.id);
+    const href = k.share_token ? `/shortlist/${k.share_token}` : null;
+    return (
+      <tr key={k.id} className={href ? "go" : undefined}>
+        <td className="first">{href ? <a className="cx-rowlink" href={href}><WhoCell name={k.title || k.brand} square seed={k.id} sub={k.created_at ? `Sent ${day(k.created_at)}` : k.brand} /></a> : <WhoCell name={k.title || k.brand} square seed={k.id} sub={k.created_at ? `Sent ${day(k.created_at)}` : k.brand} />}</td>
+        <td><span className="cx-pills" style={{ marginTop: 0 }}><Pill tone={PTONE[k.status] || "soft"}>{STATUS[k.status] || k.status}</Pill>{c.decide > 0 && <Pill tone="gold">{c.decide} to approve</Pill>}</span></td>
+        <td className="cx-num" data-l="Booked">{c.booked}</td>
+        <td className="cx-num" data-l="Deadline">{k.deadline ? dayText(k.deadline) : "—"}</td>
+        <td data-l="Links">{k.share_token ? <a className="cx-link" style={{ position: "relative", zIndex: 2 }} href={`/receipt/${k.share_token}`}>Receipt</a> : null}</td>
+      </tr>
+    );
+  };
+  const campTable = (rows) => rows.length ? (
+    <div className="cx-tw"><table className="cx-dt cards">
+      <caption className="cx-sr">Campaigns</caption>
+      <thead><tr><th>Campaign</th><th>Status</th><th className="cx-num">Booked</th><th className="cx-num">Deadline</th><th><span className="cx-sr">Links</span></th></tr></thead>
+      <tbody>{rows.map(campRow)}</tbody>
+    </table></div>
+  ) : me.verified
+    ? <Empty title="No campaigns yet." action={<a className="cx-btn sm pri" href="/brief">Post your first brief</a>}>Post your first brief and we'll shortlist creators for you.</Empty>
+    : <Empty title="No campaigns here yet." action={<a className="cx-btn sm" href="/brief">Post a new brief</a>}>Campaigns you sent from {me.email} appear here once your email is confirmed.</Empty>;
+  const moneyNote = ledger.length
+    ? `Payments and refunds confirmed by the Colatch finance team.${notEntered.length ? ` ${plural(notEntered.length, "paid deal isn't", "paid deals aren't")} entered yet.` : ""}`
+    : notEntered.length ? `${plural(notEntered.length, "deal is", "deals are")} marked paid; the Colatch finance team hasn't entered ${notEntered.length === 1 ? "that payment" : "those payments"} here yet.` : "";
 
   return (
-    <PublicShell mode="client" brandName={me.name || me.email} path="/brand" hero={hero}>
-      <div className="v2b">
-        <div className="v2b-flash"><Flash sp={searchParams} /></div>
-        {searchParams?.welcome && <div className="note good" style={{ marginBottom: 18 }}>Your account is ready.{searchParams?.mail === "off" ? " We couldn't send the confirmation email right now; use the button below to try again." : " Check your inbox for a link to confirm your email."}</div>}
+    <PublicShell mode="client" brandName={me.name || me.email} path={view === "home" ? "/brand" : `/brand?view=${view}`}
+      user={{ name: me.company || me.name || me.email, sub: me.name && me.company ? me.name : "Brand account" }}
+      counts={{ campaigns: kpi.live }}
+      crumbs={view === "home" ? [{ label: "Home" }] : [{ label: "Home", href: "/brand" }, { label: view === "money" ? "Money" : "Campaigns" }]}>
+      <HubTabs label="Brand views" tabs={[{ href: "/brand", label: "Brand home", on: view === "home" }, { href: "/brand?view=campaigns", label: "Campaigns", on: view === "campaigns" }, { href: "/brand?view=money", label: "Money", on: view === "money" }]} />
 
-        {!me.verified && (
-          <form className="note info v2b-verify" action={resend}>
-            <span>Confirm your email to see campaigns sent from <b>{me.email}</b>.</span>
-            <button className="btn plum" style={{ minHeight: 44 }}>Send confirmation link</button>
-          </form>
-        )}
+      <PageHead eyebrow={`${me.company || "Your brand"} · ${today}`}
+        title={view === "money" ? "Every rupee, <b>on record.</b>" : view === "campaigns" ? `${plural(campaigns.length, "campaign", "campaigns")}, <b>${kpi.live} live.</b>`
+          : nCreators ? `Welcome back. <b>${plural(nCreators, "creator", "creators")}</b> waiting on you.` : `${hello}, ${name}. <b>Nothing is waiting on you.</b>`}
+        sub={view === "home" ? "Approve creators, review drafts and see every payment you've made, across all your campaigns." : view === "money" ? moneyNote || "Payments show here once the Colatch finance team confirms them." : "Open one to approve creators and follow every deal."}
+        actions={<><a className="cx-btn" href="/pitches">Creator ideas</a><a className="cx-btn gold" href="/brief">Post a brief</a></>} />
 
-        <KpiStrip label="Your numbers" items={[
-          { label: "Campaigns live", value: kpi.live, foot: `${campaigns.length} in all`, href: "#h-campaigns" },
-          { label: "Creators booked", value: kpi.booked, foot: paidFor.length ? `on ${plural(paidFor.length, "paid deal", "paid deals")}` : "none paid for yet" },
-          { label: "Paid deals", value: inrShort(kpi.spend), title: inrFull(kpi.spend),
-            foot: notEntered.length ? `creator fees · ${plural(notEntered.length, "payment", "payments")} not yet entered by Colatch finance` : "creator fees on deals marked paid" },
-          { featured: true, label: "Kept in your pocket", value: inrShort(kpi.saved), title: inrFull(kpi.saved), foot: "vs market rates and agency markup, as on your receipts" },
+      <Flash sp={searchParams} />
+      {searchParams?.welcome && <div className="note good">Your account is ready.{searchParams?.mail === "off" ? " We couldn't send the confirmation email right now; use the button below to try again." : " Check your inbox for a link to confirm your email."}</div>}
+      {!me.verified && (
+        <form className="note info cx-verify" action={resend}>
+          <span>Confirm your email to see campaigns sent from <b>{me.email}</b>.</span>
+          <button className="cx-btn pri sm">Send confirmation link</button>
+        </form>
+      )}
+
+      {view === "home" && <>
+        <Needs items={needs.slice(0, 4)} empty="Nothing waiting on you. We'll email you when creators are ready to approve or a draft comes in." />
+        <Kpis label="Your numbers" items={[
+          { feat: true, label: "Spend committed", value: inrShort(kpi.spend), title: inrFull(kpi.spend), foot: notEntered.length ? `${plural(notEntered.length, "payment", "payments")} not yet entered by finance` : "creator fees on paid deals", href: "/brand?view=money" },
+          { label: "Creators booked", value: kpi.booked, foot: paidFor.length ? `on ${plural(paidFor.length, "paid deal", "paid deals")}` : "none paid for yet", icon: "creators" },
+          { label: "Campaigns live", value: kpi.live, foot: `${campaigns.length} in all`, href: "/brand?view=campaigns" },
+          { label: "Kept in your pocket", value: inrShort(kpi.saved), title: inrFull(kpi.saved), foot: "vs market rates and agency markup", icon: "money" },
         ]} />
+        <div className="cx-grid">
+          <div className="cx-stack">
+            <Card id="sheet-mine" title="Your move" extra={<span className="cx-muted cx-small">{mineCount ? `${mineCount} waiting on you` : "All clear"}</span>}>
+              {needs.length ? <div className="cx-list">{needs.map((n, i) => (
+                <Li key={i} href={n.href}><Av name={n.sub || "Campaign"} square seed={n.sub} /><div className="cx-grow"><b>{n.title}</b><small>{n.sub}</small></div><span className="cx-end"><span className="cx-btn sm">Review</span></span></Li>
+              ))}</div> : <Empty title="Nothing waiting on you.">We'll email you when creators are ready to approve or a draft comes in.</Empty>}
+            </Card>
+            <Card id="h-campaigns" title="Campaigns" flush extra={<a className="cx-link cx-small" href="/brand?view=campaigns">See all {campaigns.length}</a>}>
+              {campTable(campaigns.slice(0, 6))}
+            </Card>
+            {campaigns.length > 0 && (
+              <Card title="Payments by month" extra={<span className="cx-muted cx-small">Last six months</span>}>
+                <ColChart data={pay.months.slice(-6).map((m, i, a) => ({ label: m.label, v: m.total, cur: i === a.length - 1 }))} fmt={inrShort} label="Payments recorded per month" empty=" Payments show once the Colatch finance team confirms them." />
+              </Card>
+            )}
+          </div>
+          <div className="cx-stack">
+            <Card title="Your campaigns">
+              <Bars label="Campaigns by status" rows={statusParts} />
+            </Card>
+            {waiting.length > 0 && (
+              <Card title="Waiting on others" extra={<span className="cx-muted cx-small">{waiting.length}</span>}>
+                <div className="cx-list">{waiting.map(({ d, m }) => (
+                  <Li key={d.id} href={link(d.campaign_id)}><WhoCell name={d.cname || (d.chandle ? "@" + d.chandle : "Creator")} seed={d.creator_id} sub={m.forBrand} /></Li>
+                ))}</div>
+              </Card>
+            )}
+            <Card title="Latest activity">
+              {feed.length ? <div className="cx-feed">{feed.map((f, i) => (
+                <Li key={i} href={f.href}><FeedIcon kind={f.kind} /><div className="cx-grow"><b>{f.text}</b><small>{f.sub}</small></div></Li>
+              ))}</div> : <Empty title="No activity yet.">Drafts, approvals, posts going live and payments appear here.</Empty>}
+            </Card>
+            <Card title={me.company || me.name || "Your brand"} extra={<a className="cx-link cx-small" href="/brand/settings">Settings</a>}>
+              <div className="cx-list">
+                <Li><div className="cx-grow"><small>Email</small><b>{me.email}</b></div></Li>
+                <Li><div className="cx-grow"><small>Status</small><b>{me.verified ? "Confirmed" : "Not confirmed yet"}</b></div></Li>
+              </div>
+              <p className="cx-small cx-muted" style={{ margin: "12px 0 0" }}>Need more creators? Describe it in your own words; a strategist sends a shortlist, usually within 2 working days. <a className="cx-link" href="/faq">How payments work</a></p>
+            </Card>
+          </div>
+        </div>
+      </>}
 
-        {campaigns.length > 0 && (
-          <Grid cols={2}>
-            <ChartCard title="Payments entered by Colatch finance" period="12 months" figure={inrShort(pay.total)} figureTitle={inrFull(pay.total)} level={2}
-              foot={notEntered.length
-                ? `${plural(notEntered.length, "paid deal is", "paid deals are")} not entered here yet; the Colatch finance team adds each payment once it's matched to your bank transfer`
-                : pay.total > 0 ? "Confirmed by the Colatch finance team, by month (IST)" : "Shows once the Colatch finance team confirms your first payment"}>
-              <Bars months={pay.months} label="Payments recorded per month" fmt={inrFull} />
-            </ChartCard>
-            <ChartCard title="Your campaigns" period={`${campaigns.length} in all`} figure={String(kpi.live)} level={2} foot="live now · by status">
-              <Split label="Campaigns by status" parts={statusParts} />
-            </ChartCard>
-          </Grid>
-        )}
+      {view === "campaigns" && (
+        <Card id="h-campaigns" title="All campaigns" flush extra={<span className="cx-muted cx-small">Newest first</span>}>{campTable(campaigns)}</Card>
+      )}
 
-        <Grid aside={<>
-          {waiting.length > 0 && (
-            <AsideCard eyebrow="With creators and Colatch" title={`Waiting on others · ${waiting.length}`}>
-              <div className="sheet">{waiting.map(({ d, m }) => <MoveRow key={d.id} kind="wait" href={link(d.campaign_id)} title={`${d.cname || (d.chandle ? "@" + d.chandle : "Creator")}: ${m.forBrand}`} sub={byId[d.campaign_id]?.title} cta="View" />)}</div>
-            </AsideCard>
-          )}
-          <AsideCard tone="night" eyebrow="New campaign" title="Need more creators?" foot={<a href="/pitches">Browse creator ideas</a>}>
-            <p className="small">Describe it in your own words. Colatch matches creators on talent, city, size and language, and a strategist sends a shortlist, usually within 2 working days.</p>
-            <p><a className="btn sm" href="/brief">Post a brief →</a></p>
-          </AsideCard>
-          <AsideCard eyebrow="Your account" title={me.company || me.name || "Your brand"} foot={<><a href="/brand/settings">Settings</a><a href="/faq">How payments work</a></>}>
-            <Facts items={[{ label: "Email", value: me.email }, { label: "Status", value: me.verified ? "Confirmed" : "Not confirmed yet" }]} />
-          </AsideCard>
-        </>}>
-          <Section id="sheet-mine" title="Your move" sub={mineCount ? `${mineCount} waiting on you, oldest first.` : "Nothing waiting on you."}>
-            {mineCount === 0 ? <AllClear><b>Nothing waiting on you.</b> We'll email you when creators are ready to approve or a draft comes in.</AllClear> : <div className="sheet">
-              {decide.map(([cid, n]) => <MoveRow key={`a-${cid}`} kind="mine" href={link(cid)} title={`${n} ${n === 1 ? "creator" : "creators"} to approve`} sub={byId[cid]?.title} cta="Review" />)}
-              {mine.map(({ d, m }) => <MoveRow key={d.id} kind="mine" href={link(d.campaign_id)} title={`${m.forBrand}: ${d.cname || (d.chandle ? "@" + d.chandle : "creator")}`} sub={byId[d.campaign_id]?.title} cta={m.step === "approve_draft" ? "Review draft" : "Open"} />)}
-            </div>}
-          </Section>
-
-          <Section id="h-campaigns" title="Campaigns" sub={`${campaigns.length} ${campaigns.length === 1 ? "campaign" : "campaigns"}, newest first. Open one to approve creators and follow every deal.`}>
-            <DataTable caption="Campaigns" rows={campaigns} columns={campColumns} rowHref={(k) => (k.share_token ? `/shortlist/${k.share_token}` : null)}
-              empty={me.verified
-                ? { title: "No campaigns yet.", body: "Post your first brief and we'll shortlist creators for you.", action: <a className="btn sm plum" href="/brief">Post your first brief</a> }
-                : { title: "No campaigns here yet.", body: `Campaigns you sent from ${me.email} appear here once your email is confirmed.`, action: <a className="btn sm" href="/brief">Post a new brief</a> }} />
-          </Section>
-
-          <Section id="h-money" title="Money recorded" sub={ledger.length
-            ? `Payments and refunds confirmed by the Colatch finance team.${notEntered.length ? ` ${plural(notEntered.length, "paid deal isn't", "paid deals aren't")} entered yet.` : ""}`
-            : notEntered.length ? `${plural(notEntered.length, "deal is", "deals are")} marked paid; the Colatch finance team hasn't entered ${notEntered.length === 1 ? "that payment" : "those payments"} here yet.` : undefined}>
-            <DataTable caption="Money recorded" rows={ledger} columns={ledgerColumns} rowKey={(r, i) => i}
-              empty={notEntered.length
-                ? { title: "Payment not entered yet.", body: `Your ${plural(notEntered.length, "paid deal", "paid deals")} (${inrFull(kpi.spend)} in creator fees) will show here once Colatch finance matches the bank transfer.`, action: <a className="btn sm" href="/faq">How payments work</a> }
-                : { title: "No payments recorded yet.", body: "A payment shows here once the Colatch finance team confirms it arrived.", action: <a className="btn sm" href="/faq">How payments work</a> }} />
-          </Section>
-        </Grid>
-      </div>
+      {view === "money" && <>
+        <Kpis label="Money" items={[
+          { feat: true, label: "Spend committed", value: inrShort(kpi.spend), title: inrFull(kpi.spend), foot: "creator fees on paid deals" },
+          { label: "Recorded, 12 months", value: inrShort(pay.total), title: inrFull(pay.total), foot: "confirmed by Colatch finance" },
+          { label: "Not entered yet", value: notEntered.length, foot: "paid deals awaiting a bank match", icon: "clock" },
+          { label: "Kept in your pocket", value: inrShort(kpi.saved), title: inrFull(kpi.saved), foot: "vs market rates and agency markup", icon: "money" },
+        ]} />
+        <Card title="Payments entered by Colatch finance" extra={<span className="cx-muted cx-small">12 months</span>}>
+          <ColChart data={pay.months.map((m, i, a) => ({ label: m.label, v: m.total, cur: i === a.length - 1 }))} fmt={inrShort} label="Payments recorded per month" />
+        </Card>
+        <Card id="h-money" title="Money recorded" flush>
+          {ledger.length ? <div className="cx-tw"><table className="cx-dt cards">
+            <caption className="cx-sr">Money recorded</caption>
+            <thead><tr><th>Date</th><th className="cx-num">Amount</th><th>Campaign</th><th>Bank ref</th></tr></thead>
+            <tbody>{ledger.map((r, i) => (
+              <tr key={i}>
+                <td className="first"><b>{when(r.at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}</b><br /><small className="cx-muted">{LEDGER[r.kind]}</small></td>
+                <td className="cx-num" data-l="Amount">{`${r.kind === "brand_refund_sent" ? "−" : ""}${formatPaise(Number(r.amount_paise))}`}</td>
+                <td data-l="Campaign">{byId[r.campaign_id]?.title || "—"}</td>
+                <td data-l="Bank ref">{r.utr ? `…${String(r.utr).slice(-4)}` : "—"}</td>
+              </tr>
+            ))}</tbody>
+          </table></div> : notEntered.length
+            ? <Empty title="Payment not entered yet." action={<a className="cx-btn sm" href="/faq">How payments work</a>}>Your {plural(notEntered.length, "paid deal", "paid deals")} ({inrFull(kpi.spend)} in creator fees) will show here once Colatch finance matches the bank transfer.</Empty>
+            : <Empty title="No payments recorded yet." action={<a className="cx-btn sm" href="/faq">How payments work</a>}>A payment shows here once the Colatch finance team confirms it arrived.</Empty>}
+        </Card>
+      </>}
     </PublicShell>
   );
 }

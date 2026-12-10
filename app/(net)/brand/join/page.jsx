@@ -71,7 +71,7 @@ export default async function Page({ searchParams }) {
   const err = searchParams?.err;
   return (
     <PublicShell mode="client" path="/brand/join" flush>
-      <SplitAuth panel={BRAND_PANEL} intro={{ eyebrow: "Free brand account", title: "Every campaign, creator and payment <b>in one place</b>.", sub: "Post briefs, approve the creators we shortlist, review drafts and see exactly what you've paid." }}>
+      <SplitAuth role="brand" panel={BRAND_PANEL} intro={{ eyebrow: "Free brand account", title: "Every campaign, creator and payment <b>in one place</b>.", sub: "Post briefs, approve the creators we shortlist, review drafts and see exactly what you've paid." }}>
         {err && <div className="note bad" role="alert" style={{ marginBottom: 18 }}>{err}</div>}
         <form className="panel pad" action={join}>
           <div style={{ position: "absolute", left: -9999 }} aria-hidden="true"><input name="website" tabIndex={-1} autoComplete="off" /></div>
