@@ -537,3 +537,11 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .cx-filters-fold>summary::before{content:"▸";transition:transform .15s}
 .cx-filters-fold[open]>summary::before{transform:rotate(90deg)}
 .cx-filters-fold[open]>summary{margin-bottom:8px}
+
+/* ------------------------------------------------------------------ bulk shortlist (lib/net/shortlist.ts) */
+.cx-bulk{position:sticky;top:64px;z-index:5;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;margin:0 0 10px}
+.cx-bulk-t{font-size:12.5px;color:var(--ink-3);flex:1 1 220px}
+.cx-bulk select{height:36px;border:1px solid var(--line-3);border-radius:8px;padding:0 10px;background:var(--paper);color:var(--ink);font:inherit;max-width:100%;min-width:0;flex:1 1 200px}
+.cx-pick{display:inline-grid;place-items:center;width:44px;height:44px;cursor:pointer}
+.cx-pick input{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
+@media (max-width:640px){.cx-bulk{top:56px}}

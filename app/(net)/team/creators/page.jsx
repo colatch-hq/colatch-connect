@@ -10,6 +10,8 @@ import { findSimilar } from "@/lib/net/lookalike";
 import { SKILLS, CITIES } from "@/lib/net/match";
 import { interpret, whereFor, rankRows, scoreSql, suggestions, logSearch, hasInput, normFields, splitAsk } from "@/lib/net/aisearch";
 import VoiceAsk from "@/components/cx/VoiceAsk";
+import { addToShortlist, shortlistMessage, shortlistTargets } from "@/lib/net/shortlist";
+import { audit } from "@/lib/net/security";
 import { creatorStatusLabel, nicheLabel, inrFull } from "@/components/team/labels";
 import { weekSeries } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, FilterBar, FilterChips, DataTable, Grid, Section, Card, AsideCard, InlineState, Pill, Split, Cell, Avatar, Pager, paginate, pageHref } from "@/components/ui";
@@ -88,6 +90,19 @@ async function importSheet(fd) {
   redirect(flashUrl("/team/creators", bad ? "err" : "ok", msg));
 }
 
+async function shortlistSelected(fd) {
+  "use server";
+  const me = await requireTeam("shortlist", "/team/creators");
+  const campaign = String(fd.get("campaign") ?? "");
+  const ids = fd.getAll("ids").map(String);
+  const back = String(fd.get("back") ?? "/team/creators").startsWith("/team/creators") ? String(fd.get("back")) : "/team/creators";
+  let r;
+  try { r = await addToShortlist(campaign, ids, me.id); }
+  catch (e) { redirect(flashUrl(back, "err", e instanceof Error ? e.message : "Could not add.")); }
+  await audit({ kind: "team", id: me.id }, "shortlist.bulk_add", "campaign", campaign, { count: ids.length, added: r.added });
+  redirect(`${flashUrl(`/team/campaigns/${encodeURIComponent(campaign)}`, "ok", shortlistMessage(r))}#applicants`);
+}
+
 export default async function Page({ searchParams }) {
   const me = await requireTeam();
   const u = searchParams ?? {};
@@ -123,6 +138,8 @@ export default async function Page({ searchParams }) {
   });
   const aiAsked = hasInput(fields);
   const saidAsk = typeof u.said === "string" && u.said.trim() !== "";
+  const targets = await shortlistTargets();
+  const backUrl = "/team/creators?" + new URLSearchParams(Object.entries(u).filter(([k, v]) => typeof v === "string" && !["ok", "err"].includes(k))).toString();
   // The same search, as a brief for the Discover page ("No matches? Find new creators online").
   const discoverBrief = (typeof u.said === "string" && u.said.trim()) ? u.said.trim().slice(0, 300)
     : [fields.talent && `${fields.talent} creators`, fields.city && `in ${fields.city}`, fields.language && `who post in ${fields.language}`, fields.followers && `${fields.followers} followers`].filter(Boolean).join(" ");
@@ -253,6 +270,9 @@ export default async function Page({ searchParams }) {
       <span className="tr-person"><Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={40} />
         <Cell title={<>{c.name || c.handle}{c.verified ? " ✓" : ""}</>} sub={<span>@{c.handle}</span>} /></span>
     ) },
+    ...(targets.length ? [{ key: "pick", label: "Pick", labelHidden: true, primary: true, render: (c) => (
+      <label className="cx-pick" title="Tick to add to a campaign shortlist"><input type="checkbox" name="ids" value={c.id} form="bulk-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>
+    ) }] : []),
     ...(ai && !seed ? [{ key: "match", label: "Why it matched", render: (c) => <span className="small">{c._why || <span className="muted">bio or tags</span>}</span> }] : []),
     ...(seed ? [{ key: "why", label: "Why similar", render: (c) => <span className="tr-simwhy"><span className="sim-score sm">{c._score}<small>/100</small></span> <span className="small">{c._why}</span></span> }] : []),
     { key: "talent", label: "Talent · niche", render: (c) => (<>
@@ -341,6 +361,17 @@ export default async function Page({ searchParams }) {
         {!seed && <div className="tr-gap"><FilterBar label="Sort creators">
           <FilterChips name="sort" label="Sort by" current={sort} hrefFor={sortHref} options={SORTS.map(([value, label]) => ({ value, label }))} />
         </FilterBar></div>}
+        {targets.length > 0 && pg.rows.length > 0 && (
+          <form id="bulk-shortlist" action={shortlistSelected} className="cx-bulk">
+            <input type="hidden" name="back" value={backUrl} />
+            <span className="cx-bulk-t">Tick creators, then add them to a campaign shortlist:</span>
+            <select name="campaign" required aria-label="Campaign" defaultValue={typeof u.campaign === "string" ? u.campaign : ""}>
+              <option value="" disabled>Choose a campaign…</option>
+              {targets.map((t) => <option key={t.id} value={t.id}>{t.title}{t.brand ? ` · ${t.brand}` : ""}{t.status === "pending" ? " (not live yet)" : ""}</option>)}
+            </select>
+            <button className="cx-btn pri">Add to shortlist</button>
+          </form>
+        )}
         <DataTable caption="Creators" columns={columns} rows={pg.rows} rowHref={(c) => `/team/creators/${c.id}`} scroll
           empty={{ title: filtered ? "No creator matches these filters." : "No creators yet.", body: filtered ? "Loosen a filter, or let the agent find new creators online for this search." : "Import your existing sheet below, add creators by hand, find new ones online, or share the creator sign-up page so they join themselves.", action: filtered
             ? <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(discoverBrief)}`}>Discover new creators</a><a className="btn sm" href="/team/creators">Clear the filters</a></span>

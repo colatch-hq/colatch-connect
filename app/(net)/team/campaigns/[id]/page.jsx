@@ -7,6 +7,7 @@ import { AutoSelect, CopyButton } from "../../_client";
 import { requireTeam } from "../../_guard";
 import { env } from "@/lib/net/env";
 import { campaignFieldsFromForm, rankCreators, requirementChips, CAMPAIGN_STATUS_LABEL, REJECT_REASONS } from "@/lib/net/campaign";
+import { addToShortlist, shortlistMessage } from "@/lib/net/shortlist";
 import { compact, inr } from "@/lib/net/creators";
 import { match } from "@/lib/net/match";
 import { checkBrief } from "@/lib/net/compliance";
@@ -123,6 +124,17 @@ async function handle(fd, forced) {
 }
 
 async function act(fd) { "use server"; redirect(await handle(fd)); }
+
+async function shortlistPool(fd) {
+  "use server";
+  const id = String(fd.get("campaign") ?? "");
+  const me = await requireTeam("shortlist", `/team/campaigns/${encodeURIComponent(id)}`);
+  const ids = fd.getAll("ids").map(String);
+  let msg, tone = "ok";
+  try { msg = shortlistMessage(await addToShortlist(id, ids, me.id)); }
+  catch (e) { msg = e instanceof Error ? e.message : "Could not add."; tone = "err"; }
+  redirect(`${flashUrl(`/team/campaigns/${encodeURIComponent(id)}`, tone, msg)}#applicants`);
+}
 async function saveAct(fd) { "use server"; redirect(await handle(fd, "save")); }
 async function approveAct(fd) { "use server"; redirect(await handle(fd, "approve")); }
 
@@ -233,6 +245,9 @@ export default async function Page({ params, searchParams }) {
         <a className="who" href={`/team/creators/${c.id}`}><div className="ava">{c.profile_pic ? <img src={c.profile_pic} alt="" loading="lazy" /> : initials(c.name || c.handle)}</div><div><b>{c.name || c.handle}</b><span>@{c.handle}{c.city ? ` · ${c.city}` : ""}</span></div></a>
       </div>
     ) },
+    ...(["open", "pending"].includes(k.status) ? [{ key: "pick", label: "Pick", labelHidden: true, primary: true, render: ({ c }) => (
+      <label className="cx-pick" title="Tick to add to this campaign's shortlist"><input type="checkbox" name="ids" value={c.id} form="pool-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>
+    ) }] : []),
     { key: "followers", label: "Followers", num: true, render: ({ c }) => compact(c.followers) },
     { key: "er", label: "ER", num: true, render: ({ c }) => (c.engagement_rate != null ? `${c.engagement_rate}%` : "—") },
     { key: "rate", label: "Reel rate", num: true, render: ({ c }) => (c.rate_reel ? inr(c.rate_reel) : "—") },
@@ -313,9 +328,16 @@ export default async function Page({ params, searchParams }) {
       </>}>
         <Section id="pool" title="Matching creators who haven't applied" sub="From Colatch's database, ranked by the same engine."
           actions={<span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <a className="btn sm" href={`/team/creators?${briefSearch}#understood`}>Search all creators</a>
-            <a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(briefDiscover)}`}>Discover new creators</a>
+            <a className="btn sm" href={`/team/creators?${briefSearch}&campaign=${encodeURIComponent(k.id)}#understood`}>Search all creators</a>
+            <a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(briefDiscover)}&campaign=${encodeURIComponent(k.id)}`}>Discover new creators</a>
           </span>}>
+          {["open", "pending"].includes(k.status) && pool.length > 0 && (
+            <form id="pool-shortlist" action={shortlistPool} className="cx-bulk">
+              <input type="hidden" name="campaign" value={k.id} />
+              <span className="cx-bulk-t">Tick creators to put them straight on the client shortlist. Write "Why we picked them" after.</span>
+              <button className="cx-btn pri">Add ticked to shortlist</button>
+            </form>
+          )}
           <DataTable caption="Matching creators who haven't applied" columns={poolCols} rows={pool} rowKey={({ c }) => c.id}
             empty={<Card><p className="small" style={{ margin: 0 }}><b>No one else in the database fits yet.</b> Loosen a hard requirement, import more creators, or share <code className="k">{origin}/join</code> with {chips[0]?.toLowerCase() || "creator"} communities.</p></Card>} />
         </Section>

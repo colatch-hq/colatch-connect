@@ -16,12 +16,15 @@ import {
 } from "@/lib/net/discovery";
 import { PageHead, Card, Pill, Kpis, Empty } from "@/components/cx/parts";
 import VoiceAsk from "@/components/cx/VoiceAsk";
+import { addToShortlist, shortlistMessage } from "@/lib/net/shortlist";
 
 export const metadata = { title: "Discover creators", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 // A run reads the web and confirms each candidate, which takes up to about 90 seconds.
 export const maxDuration = 150;
 const BACK = "/team/discovery";
+// Opened from a campaign (?campaign=id): stay tied to it, and approving also shortlists into it.
+const backFor = (fd) => { const c = String(fd.get("campaign") ?? ""); return c ? `${BACK}?campaign=${encodeURIComponent(c)}` : BACK; };
 
 async function run(fd) {
   "use server";
@@ -35,18 +38,24 @@ async function run(fd) {
     if (!r.added) tone = "err";
     await audit({ kind: "team", id: me.id }, "discovery.run", "discovery_run", r.runId, { brief: brief.slice(0, 120), found: r.found, added: r.added });
   } catch (e) { msg = e?.message || "The search failed."; tone = "err"; }
-  redirect(flashUrl(BACK, tone, msg));
+  redirect(flashUrl(backFor(fd), tone, msg));
 }
 
 async function approve(fd) {
   "use server";
   const me = await requireTeam("shortlist", BACK);
   const id = String(fd.get("id") ?? "");
+  let extra = "";
   try {
     const cid = await approveCandidate(id, me.id, { name: fd.get("name"), city: fd.get("city"), niche: fd.get("niche"), language: fd.get("language") });
     await audit({ kind: "team", id: me.id }, "discovery.approve", "creator", cid, { candidate: id });
-  } catch (e) { redirect(flashUrl(BACK, "err", e?.message || "Could not add.")); }
-  redirect(flashUrl(BACK, "ok", "Added to Creators as Public data · not verified."));
+    const campaign = String(fd.get("campaign") ?? "");
+    if (campaign) {
+      const r = await addToShortlist(campaign, [cid], me.id).catch((e) => ({ err: e?.message }));
+      extra = r?.err ? ` Not added to the shortlist: ${r.err}` : ` ${shortlistMessage(r)}`;
+    }
+  } catch (e) { redirect(flashUrl(backFor(fd), "err", e?.message || "Could not add.")); }
+  redirect(flashUrl(backFor(fd), "ok", `Added to Creators as Public data · not verified.${extra}`));
 }
 
 async function reject(fd) {
@@ -55,7 +64,7 @@ async function reject(fd) {
   const id = String(fd.get("id") ?? "");
   await rejectCandidate(id, me.id);
   await audit({ kind: "team", id: me.id }, "discovery.reject", "candidate", id, {});
-  redirect(flashUrl(BACK, "ok", "Rejected. The agent won't suggest this handle again."));
+  redirect(flashUrl(backFor(fd), "ok", "Rejected. The agent won't suggest this handle again."));
 }
 
 async function handleRemoval(fd) {
@@ -103,11 +112,15 @@ export default async function Page({ searchParams }) {
   ]);
   const approvedTotal = await env.DB.prepare("SELECT COUNT(*) n FROM creators WHERE source='discovery'").first().catch(() => null);
   const ig = metaReady(env), yt = youtubeReady();
+  const campId = typeof searchParams?.campaign === "string" ? searchParams.campaign.slice(0, 80) : "";
+  const camp = campId ? await env.DB.prepare("SELECT id, title, brand, status FROM campaigns WHERE id = ?").bind(campId).first().catch(() => null) : null;
+  const campHidden = camp ? <input type="hidden" name="campaign" value={camp.id} /> : null;
   return (
     <TeamShell active="discovery" email={me.email} role={me.role}>
       <PageHead eyebrow="Marketplace · Discover creators" title="Find <b>new creators</b> online."
         sub="Describe who you need. The agent searches the public web with Claude, checks each handle through Instagram's and YouTube's official APIs, and puts them here for you to approve. Nothing is added to Creators until a person clicks Approve." />
       <Flash sp={searchParams} />
+      {camp && <div className="note good">For campaign <a className="link" href={`/team/campaigns/${camp.id}`}><b>{camp.title}</b>{camp.brand ? ` · ${camp.brand}` : ""}</a>: creators you approve here also go straight onto its client shortlist.</div>}
       <Kpis label="Discovery at a glance" items={[
         { label: "Waiting for review", value: pending.length, foot: "candidates", feat: pending.length > 0 },
         { label: "Searches today", value: `${Number(today?.n || 0)} / ${DISCOVERY_CAPS.team}`, foot: `${DISCOVERY_CAPS.perPerson} per person` },
@@ -120,6 +133,7 @@ export default async function Page({ searchParams }) {
             {!cfg && <p className="note bad">Add the Claude key in <a href="/team/admin/ai">Admin › Claude AI</a> first. The agent uses Claude to read the web.</p>}
             {off && <p className="note bad">The Discovery agent is switched off.</p>}
             <form action={run}>
+              {campHidden}
               <div className="fld"><label htmlFor="d-brief">Who are you looking for? Type it or tap the mic.</label>
                 <VoiceAsk mode="dictate" name="brief" rows={3} maxLength={300} label="Who are you looking for?"
                   placeholder="e.g. Fitness creators in Mumbai who post in Hindi, 50k to 2 lakh followers"
@@ -159,12 +173,13 @@ export default async function Page({ searchParams }) {
                         <Pill tone={tone}>{label}</Pill>
                         <form action={approve} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                           <input type="hidden" name="id" value={c.id} />
+                          {campHidden}
                           <input name="niche" defaultValue={c.niche || ""} placeholder="Niche" aria-label="Niche" style={{ width: 110 }} />
                           <input name="city" defaultValue={c.city || ""} placeholder="City" aria-label="City" style={{ width: 100 }} />
                           <input name="language" defaultValue={c.language || ""} placeholder="Language" aria-label="Language" style={{ width: 100 }} />
-                          <button className="btn sm plum">Approve</button>
+                          <button className="btn sm plum">{camp ? "Approve + shortlist" : "Approve"}</button>
                         </form>
-                        <form action={reject}><input type="hidden" name="id" value={c.id} /><button className="btn sm">Reject</button></form>
+                        <form action={reject}><input type="hidden" name="id" value={c.id} />{campHidden}<button className="btn sm">Reject</button></form>
                       </span>
                     </div>
                   );
