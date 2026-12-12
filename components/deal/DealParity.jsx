@@ -59,6 +59,8 @@ export async function InvoicePanel({ d, k, q, origin, canMoney }) {
             <a className="btn sm" href={`/invoice/${live.token}`} target="_blank">Open invoice ↗</a>
             <span className="tr-copy"><code className="k">{`${origin}/invoice/${live.token}`}</code><CopyButton url={`${origin}/invoice/${live.token}`} label="Copy brand link" /></span>
           </div> : null}
+          {live && q && d.pay_status === "unfunded" && Math.abs(Number(live.total_paise) - Math.round(q.total * 100)) > 100 && <div className="note bad">The deal's price is now {formatPaise(Math.round(q.total * 100))}, but invoice {live.number} says {formatPaise(Number(live.total_paise))}. Cancel it and issue a new one.</div>}
+          {req?.provider === "razorpay" && q && Number(req.amount_paise) !== Math.round(q.total * 100) && <div className="note bad">The Razorpay link is for {formatPaise(Number(req.amount_paise))} but the price is now {formatPaise(Math.round(q.total * 100))}. Create the link again; the old one is cancelled first.</div>}
           {inv.filter((i) => i.status === "cancelled").map((i) => <p key={i.id} className="hint" style={{ margin: 0 }}>{i.number} cancelled: {i.cancel_reason}</p>)}
           {!live && canMoney && (gaps.length ? <p className="hint" style={{ margin: 0 }}>To issue GST invoices, add {gaps.join(", ")} in <a className="link" href="/team/admin/invoicing">Admin › Invoicing</a>.</p>
             : !d.fee ? <p className="hint" style={{ margin: 0 }}>Set the creator fee to invoice.</p>
@@ -79,7 +81,7 @@ export async function InvoicePanel({ d, k, q, origin, canMoney }) {
             <div className="lbl">Ask the brand to pay {formatPaise(Math.round(q.total * 100))}</div>
             {upi ? <div className="small" style={{ marginTop: 6 }}>UPI to <b>{profile.upi}</b>: <span className="tr-copy"><code className="k">{upi}</code><CopyButton url={upi} label="Copy UPI link" /></span><div className="hint">Opens any UPI app with the amount filled in. Record the UTR above when it lands.</div></div>
               : <p className="hint" style={{ margin: "4px 0 0" }}>Add Colatch's UPI ID in <a className="link" href="/team/admin/invoicing">Admin › Invoicing</a> for a tap-to-pay UPI link.</p>}
-            {req?.provider === "razorpay" ? <div className="small" style={{ marginTop: 8 }}>Razorpay link: <span className="tr-copy"><code className="k">{req.url}</code><CopyButton url={req.url} label="Copy" /></span></div>
+            {req?.provider === "razorpay" && Number(req.amount_paise) === Math.round(q.total * 100) ? <div className="small" style={{ marginTop: 8 }}>Razorpay link: <span className="tr-copy"><code className="k">{req.url}</code><CopyButton url={req.url} label="Copy" /></span></div>
               : canMoney && (razorpayReady() ? <form action={parity} style={{ marginTop: 8 }}>{hidden("paylink")}<button className="btn sm">Create card / UPI payment link</button></form>
                 : <p className="hint" style={{ margin: "8px 0 0" }}>Card and netbanking links with automatic recording: <b>not connected</b> (needs a Razorpay account).</p>)}
           </div>}

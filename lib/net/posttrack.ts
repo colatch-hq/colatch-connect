@@ -101,14 +101,30 @@ export async function trackDeal(dealId: string): Promise<{ ok: boolean; note: st
   return { ok: Boolean(snap), note, snap };
 }
 
-/** Daily job: every deal live in the last 30 days, oldest check first, at most 40 a run. */
-export async function trackLive(limit = 40): Promise<string> {
+/**
+ * Runs `fn` over `items`, `width` at a time, and stops starting new ones once `budgetMs` has passed.
+ * The daily cron has 60 seconds in total, so outside calls must never be able to use it all.
+ */
+export async function withBudget<T>(items: T[], fn: (x: T) => Promise<boolean>, budgetMs: number, width = 4): Promise<{ ok: number; failed: number; left: number }> {
+  const stopAt = Date.now() + budgetMs;
+  let i = 0, ok = 0, failed = 0;
+  const worker = async () => {
+    while (i < items.length && Date.now() < stopAt) {
+      const x = items[i++];
+      try { if (await fn(x)) ok++; else failed++; } catch { failed++; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, worker));
+  return { ok, failed, left: items.length - ok - failed };
+}
+
+/** Daily job: deals live in the last 30 days, least recently checked first, within a time budget. */
+export async function trackLive(limit = 40, budgetMs = 25_000): Promise<string> {
   const rows = ((await env.DB.prepare(
     "SELECT id FROM creator_deals WHERE live_at IS NOT NULL AND post_url IS NOT NULL AND stage <> 'cancelled' AND live_at >= datetime('now','-30 days') ORDER BY tracked_at NULLS FIRST LIMIT ?"
   ).bind(limit).all()).results ?? []) as any[];
-  let ok = 0, skipped = 0;
-  for (const r of rows) { const t = await trackDeal(r.id); if (t.ok) ok++; else skipped++; }
-  return `${ok} posts checked, ${skipped} not checked`;
+  const r = await withBudget(rows, async (x: any) => (await trackDeal(x.id)).ok, budgetMs);
+  return `${r.ok} posts checked, ${r.failed} not checked${r.left ? `, ${r.left} left for tomorrow` : ''}`;
 }
 
 export async function metricHistory(dealId: string) {

@@ -28,9 +28,20 @@ export async function openRequest(dealId: string) {
 export async function createRazorpayLink(dealId: string, paise: number, brand: { name?: string | null; email?: string | null }, description: string, actor: string) {
   if (!razorpayReady()) throw new Error('Not connected: add RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET in Vercel.');
   if (!(paise >= 100)) throw new Error('Set the creator fee first.');
-  const existing = await openRequest(dealId);
-  if (existing?.provider === 'razorpay') return existing;
   const e: any = env;
+  const auth = 'Basic ' + btoa(`${e.RAZORPAY_KEY_ID}:${e.RAZORPAY_KEY_SECRET}`);
+  const existing = await openRequest(dealId);
+  if (existing?.provider === 'razorpay') {
+    if (Number(existing.amount_paise) === paise) return existing;
+    // The price changed: cancel the old link at Razorpay first, so the brand can't pay the wrong amount.
+    const c = await fetch(`https://api.razorpay.com/v1/payment_links/${encodeURIComponent(existing.link_id)}/cancel`, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { authorization: auth } });
+    if (!c.ok) {
+      const j: any = await c.json().catch(() => ({}));
+      if (!/paid/i.test(String(j?.error?.description || ''))) throw new Error(`Razorpay: couldn't cancel the old link (${j?.error?.description || c.status}). Try again.`);
+      throw new Error('Razorpay: the old link was already paid. Wait for it to record, then check the amounts.');
+    }
+    await env.DB.prepare("UPDATE payment_requests SET status='cancelled' WHERE id=? AND status='open'").bind(existing.id).run();
+  }
   const body: any = { amount: paise, currency: 'INR', accept_partial: false, reference_id: `deal_${dealId}`.slice(0, 40), description: description.slice(0, 2048), notes: { deal_id: dealId }, reminder_enable: true };
   if (brand.email) { body.customer = { name: (brand.name || '').slice(0, 100) || undefined, email: brand.email }; body.notify = { email: true, sms: false }; }
   const r = await fetch('https://api.razorpay.com/v1/payment_links', {

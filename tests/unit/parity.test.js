@@ -107,3 +107,15 @@ test("Instagram follower demographics become percentages in the app's bands", ()
   assert.equal(a.top_city, "Mumbai");
   assert.equal(toAudience({}), null);
 });
+
+test("time budget: stops starting work when time is up, runs a few at a time", async () => {
+  const { withBudget } = await import("@/lib/net/posttrack");
+  let running = 0, peak = 0;
+  const slow = async () => { running++; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 40)); running--; return true; };
+  const r = await withBudget(Array.from({ length: 50 }, (_, i) => i), slow, 100, 4);
+  assert.ok(peak <= 4, "never more than 4 at once");
+  assert.ok(r.ok >= 4 && r.ok < 50, `stopped early (${r.ok} done)`);
+  assert.equal(r.ok + r.failed + r.left, 50);
+  const bad = await withBudget([1, 2], async () => { throw new Error("x"); }, 1000);
+  assert.equal(bad.failed, 2, "a throwing item counts as failed, the rest carry on");
+});

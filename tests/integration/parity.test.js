@@ -117,3 +117,18 @@ test("API keys: shown once, checked by hash, revocable, rate limited", async () 
   await API.revokeKey(id);
   assert.equal((await API.authorize(req(key))).status, 401);
 });
+
+test("housekeeping removes only old throwaway rows", async () => {
+  const { housekeeping } = await import("@/lib/net/jobs");
+  await db.prepare("INSERT INTO api_calls (key_id, minute, n) VALUES ('hk', '2020-01-01T00:00', 1), ('hk', ?, 1)").bind(new Date().toISOString().slice(0, 16)).run();
+  await db.prepare("INSERT INTO oauth_states (state, creator_id, created_at) VALUES ('hk-old','c', now() - interval '2 hours'), ('hk-new','c', now())").run();
+  await db.prepare("INSERT INTO app_errors (source, message, at) VALUES ('hk','old', now() - interval '100 days'), ('hk','new', now())").run();
+  const out = await housekeeping();
+  assert.match(out, /rate-limit counters/);
+  assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM api_calls WHERE key_id='hk'").first()).n), 1);
+  assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM oauth_states WHERE state LIKE 'hk-%'").first()).n), 1);
+  assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM app_errors WHERE source='hk'").first()).n), 1);
+  const ledger = Number((await db.prepare("SELECT COUNT(*) n FROM finance_ledger").first()).n);
+  await housekeeping();
+  assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM finance_ledger").first()).n), ledger, "money is never touched");
+});

@@ -127,22 +127,23 @@ export async function ownPostMetrics(creatorId: string, code: string) {
   return { views, likes: m.like_count ?? null, comments: m.comments_count ?? null, caption: m.caption ?? null };
 }
 
-/** Daily job: refresh tokens older than 30 days (they last 60) and re-sync the audience weekly. */
-export async function refreshLinks(limit = 30): Promise<string> {
+/** Daily job: refresh tokens a week old (they last 60 days) and re-sync the audience, within a time budget. */
+export async function refreshLinks(limit = 30, budgetMs = 12_000): Promise<string> {
   if (!igLoginReady()) return 'not connected';
+  const { withBudget } = await import('./posttrack');
   const rows = ((await env.DB.prepare("SELECT creator_id FROM creator_ig_links WHERE refreshed_at < now() - interval '7 days' ORDER BY refreshed_at LIMIT ?").bind(limit).all()).results ?? []) as any[];
-  let ok = 0;
-  for (const r of rows) {
-    const t = await tokenFor(r.creator_id);
-    if (!t) continue;
+  const r = await withBudget(rows, async (row: any) => {
+    const t = await tokenFor(row.creator_id);
+    if (!t) return false;
     try {
       const j = await getJson(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(t.token)}`);
-      await env.DB.prepare('UPDATE creator_ig_links SET token=?, expires_at=?, refreshed_at=now() WHERE creator_id=?').bind(JSON.stringify(await sealText(j.access_token)), new Date(Date.now() + Number(j.expires_in || 5184000) * 1000).toISOString(), r.creator_id).run();
-      await syncCreator(r.creator_id);
-      ok++;
+      await env.DB.prepare('UPDATE creator_ig_links SET token=?, expires_at=?, refreshed_at=now() WHERE creator_id=?').bind(JSON.stringify(await sealText(j.access_token)), new Date(Date.now() + Number(j.expires_in || 5184000) * 1000).toISOString(), row.creator_id).run();
+      await syncCreator(row.creator_id);
+      return true;
     } catch (e) {
-      await env.DB.prepare('UPDATE creator_ig_links SET last_error=?, refreshed_at=now() WHERE creator_id=?').bind((e instanceof Error ? e.message : 'error').slice(0, 300), r.creator_id).run();
+      await env.DB.prepare('UPDATE creator_ig_links SET last_error=?, refreshed_at=now() WHERE creator_id=?').bind((e instanceof Error ? e.message : 'error').slice(0, 300), row.creator_id).run();
+      return false;
     }
-  }
-  return `${ok} of ${rows.length} refreshed`;
+  }, budgetMs, 3);
+  return `${r.ok} of ${rows.length} refreshed${r.left ? `, ${r.left} left for tomorrow` : ''}`;
 }
