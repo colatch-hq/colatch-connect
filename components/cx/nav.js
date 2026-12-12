@@ -12,7 +12,7 @@ export const TEAM_NAV = [
   { key: "issues", label: "Issues", icon: "issues", href: "/team/disputes", count: "issues", also: ["disputes", "reports"] },
   { group: "Marketplace", items: [
     { key: "creators", label: "Creators", icon: "creators", href: "/team/creators", count: "creators", also: ["finder", "celebrities", "audience"] },
-    { key: "discovery", label: "Discovery agent", icon: "spark", href: "/team/discovery" },
+    { key: "discovery", label: "Discover creators", icon: "spark", href: "/team/discovery" },
     { key: "brands", label: "Brands", icon: "brands", href: "/team/brands", count: "brands" },
     { key: "agencies", label: "Agencies", icon: "agency", href: "/team/f/agencies" },
     { key: "campaigns", label: "Campaigns", icon: "campaigns", href: "/team/campaigns", count: "campaigns", also: ["shortlist-desk"] },
@@ -78,7 +78,14 @@ export const SETTINGS = { team: "/team/admin", brand: "/brand/settings", creator
 export const flat = (nav) => nav.flatMap((n) => (n.group ? n.items : [n]));
 
 /** Phone tab bar: the first four menu items, then More (opens the full menu). Labels are the first word, as in the prototype. */
-export const tabsFor = (role) => flat(NAV[role] || []).slice(0, 4);
+// Phone tab bar: the four destinations used most. The team gets Campaigns there (the agency's core work);
+// Issues stays in the menu and surfaces on the dashboard's "Needs the team today" list.
+const TAB_KEYS = { team: ["home", "campaigns", "creators", "inbox"] };
+export const tabsFor = (role) => {
+  const all = flat(NAV[role] || []);
+  const keys = TAB_KEYS[role];
+  return keys ? keys.map((k) => all.find((i) => i.key === k)).filter(Boolean) : all.slice(0, 4);
+};
 
 /** The menu item a page key belongs to (its own key or one of its `also` keys). */
 export function itemFor(role, key) {

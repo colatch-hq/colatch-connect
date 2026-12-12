@@ -15,6 +15,7 @@ import { reminderCfg } from "@/lib/net/jobs";
 import { PageHead, Kpis, Card, Pill, WhoCell, Li, DateBox, Bars, ColChart, Empty, FeedIcon } from "@/components/cx/parts";
 import { recentActivity, shortLabel } from "@/components/cx/data";
 import { compact } from "@/lib/net/creators";
+import VoiceAsk from "@/components/cx/VoiceAsk";
 
 export const metadata = { title: "Dashboard", robots: { index: false, follow: false } };
 
@@ -118,9 +119,37 @@ export default async function Page({ searchParams }) {
         </div>
       )}
       <PageHead eyebrow={longDay(now)}
-        title={motion > 0 ? `${greeting(now)}. <b>${inrShort(motion)}</b> is moving through the desk.` : `${greeting(now)}, ${first}. <b>The desk is quiet.</b>`}
-        sub={needs.length ? "Money first, then drafts, shortlists and payouts owed today. Click any row to open it." : "No payouts, drafts or shortlists are waiting. New briefs and deals show up here as they come in."}
-        actions={<><a className="cx-btn" href="/team/creators">Find creators</a><a className="cx-btn gold" href="/team/campaigns">Open campaigns</a></>} />
+        title={needs.length ? `${greeting(now)}, ${first}. <b>${plural(needs.length, "thing needs", "things need")}</b> the team today.` : `${greeting(now)}, ${first}. <b>Nothing needs you right now.</b>`}
+        sub={needs.length ? "Most urgent first: money, then drafts, shortlists and payouts owed today. Tap a row to open it." : "No payouts, drafts or shortlists are waiting. New briefs and deals show up here as they come in."}
+        actions={<><a className="cx-btn gold" href="/team/campaigns#new">New brief</a><a className="cx-btn" href="/team/creators#add">Add creator</a></>} />
+
+      <VoiceAsk action="/team/creators" label="Find creators: say or type who you need" button="Find"
+        placeholder="Find creators: fitness guys in Mumbai, Hindi, 50k to 2 lakh" />
+
+      <Card id="needs" title="Needs the team today" flush extra={<span className="cx-muted cx-small">{needs.length ? `${needs.length} open · most urgent first` : "All clear"}</span>}>
+        {shown.length ? (
+          <div className="cx-tw">
+            <table className="cx-dt cards">
+              <thead><tr><th>Task</th><th>For</th><th>Since</th><th>Stage</th><th aria-label="Open" /></tr></thead>
+              <tbody>{shown.map((n) => {
+                const [who, brand] = String(n.what).split(" × ");
+                const isDeal = DEAL_NEED.has(n.type);
+                const [tone, stage] = STAGE[n.type] || ["soft", n.label];
+                return (
+                  <tr key={n.key} className="go" title={n.next}>
+                    <td className="first"><a className="cx-rowlink" href={n.whatHref}><b>{(TASK[n.type] || (() => n.label))(n)}</b></a></td>
+                    <td>{isDeal ? <WhoCell name={who} seed={who} sub={[n.amount ? inrShort(n.amount) : null, brand].filter(Boolean).join(" · ")} /> : <WhoCell name={n.what} square seed={n.what} sub={n.next} />}</td>
+                    <td className="cx-num" data-l="Since">{n.since ? shortLabel(n.since) : "—"}</td>
+                    <td><Pill tone={tone}>{stage}</Pill></td>
+                    <td className="chev" aria-hidden="true">›</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+            {needs.length > shown.length && <p className="cx-small cx-muted" style={{ margin: "10px 12px 2px" }}>{needs.length - shown.length} more in <a className="cx-link" href="/team/crm">Deals</a> and <a className="cx-link" href="/team/campaigns">Campaigns</a>.</p>}
+          </div>
+        ) : <Empty title="Nothing needs the team right now.">Payouts, drafts, unpaid brands and shortlists owed land here, most urgent first.</Empty>}
+      </Card>
 
       <Kpis label="The desk at a glance" items={[
         { feat: true, label: "Money in motion", value: inrShort(motion), title: inrFull(motion), foot: plural(openDeals.length, "open deal", "open deals"), href: "/team/crm" },
@@ -131,30 +160,6 @@ export default async function Page({ searchParams }) {
 
       <div className="cx-grid">
         <div className="cx-stack">
-          <Card id="needs" title="Needs the team today" flush extra={<span className="cx-muted cx-small">{needs.length ? `${needs.length} open · most urgent first` : "All clear"}</span>}>
-            {shown.length ? (
-              <div className="cx-tw">
-                <table className="cx-dt cards">
-                  <thead><tr><th>Task</th><th>For</th><th>Since</th><th>Stage</th><th aria-label="Open" /></tr></thead>
-                  <tbody>{shown.map((n) => {
-                    const [who, brand] = String(n.what).split(" × ");
-                    const isDeal = DEAL_NEED.has(n.type);
-                    const [tone, stage] = STAGE[n.type] || ["soft", n.label];
-                    return (
-                      <tr key={n.key} className="go" title={n.next}>
-                        <td className="first"><a className="cx-rowlink" href={n.whatHref}><b>{(TASK[n.type] || (() => n.label))(n)}</b></a></td>
-                        <td>{isDeal ? <WhoCell name={who} seed={who} sub={[n.amount ? inrShort(n.amount) : null, brand].filter(Boolean).join(" · ")} /> : <WhoCell name={n.what} square seed={n.what} sub={n.next} />}</td>
-                        <td className="cx-num" data-l="Since">{n.since ? shortLabel(n.since) : "—"}</td>
-                        <td><Pill tone={tone}>{stage}</Pill></td>
-                        <td className="chev" aria-hidden="true">›</td>
-                      </tr>
-                    );
-                  })}</tbody>
-                </table>
-                {needs.length > shown.length && <p className="cx-small cx-muted" style={{ margin: "10px 12px 2px" }}>{needs.length - shown.length} more in <a className="cx-link" href="/team/crm">Deals</a> and <a className="cx-link" href="/team/campaigns">Campaigns</a>.</p>}
-              </div>
-            ) : <Empty title="Nothing needs the team right now.">Payouts, drafts, unpaid brands and shortlists owed land here, most urgent first.</Empty>}
-          </Card>
 
           <div className="cx-two">
             <Card title="Fees booked by month">
