@@ -96,7 +96,7 @@ export default async function Page({ searchParams }) {
     <TeamShell active="campaigns" email={me.email} role={me.role}>
       <PageHeader
         crumbs={[{ label: "Creator tools" }, { label: "Open campaigns" }]}
-        actions={<a className="btn-foil" href="#new">+ New opportunity</a>}
+        actions={<a className="btn-foil" href="#new">+ New brief</a>}
         eyebrow="Creator tools · Briefs"
         title="Briefs in, <b>right creators</b> out."
         sub="Clients send briefs from the public brief page, or the team pastes one in here. AI turns it into clear needs: talent, city, size and language. Once you approve it, only creators who fit can see it and apply."
@@ -139,7 +139,7 @@ export default async function Page({ searchParams }) {
           <Pager p={pg} noun={["brief", "briefs"]} label="Campaign pages" hrefFor={(n) => pageHref(searchParams, n, { path: "/team/campaigns" })} />
         </Section>
 
-        <Section id="new" title="New opportunity from a brief" sub="Paste the client's WhatsApp message, email or deck notes as it is. AI picks out the talent, cities, follower range, languages, deliverables and budget, and lists questions to clarify. You check it before anything goes live.">
+        <Section id="new" title="New brief: paste it from WhatsApp" sub="Paste the client's WhatsApp message, email or deck notes as it is. AI picks out the talent, cities, follower range, languages, deliverables and budget, and lists questions to clarify. You check it before anything goes live.">
           <Card>
             <form action={readBrief}>
               <div className="form-grid">

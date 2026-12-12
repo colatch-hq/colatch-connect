@@ -532,3 +532,8 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
   .cx-voice{order:1}
   .cx-ask .cx-btn.pri{order:2;margin-left:auto}
 }
+.cx-filters-fold>summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--ink-3);padding:6px 2px;list-style:none;display:inline-flex;align-items:center;gap:6px}
+.cx-filters-fold>summary::-webkit-details-marker{display:none}
+.cx-filters-fold>summary::before{content:"▸";transition:transform .15s}
+.cx-filters-fold[open]>summary::before{transform:rotate(90deg)}
+.cx-filters-fold[open]>summary{margin-bottom:8px}

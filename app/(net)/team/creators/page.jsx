@@ -104,7 +104,7 @@ export default async function Page({ searchParams }) {
     if (f.followers) p.set("followers", f.followers);
     if (f.gender) p.set("gender", f.gender);
     p.set("said", u.ask.trim().slice(0, 200));
-    redirect(`/team/creators?${p.toString()}#finder`);
+    redirect(`/team/creators?${p.toString()}#understood`);
   }
 
   // Instagram lookup runs on GET (?lookup=handle) so the result survives the round-trip.
@@ -122,6 +122,7 @@ export default async function Page({ searchParams }) {
     name: u.name ?? "", city: u.city ?? "", language: u.lang ?? "", followers: u.followers ?? legacyFollowers,
   });
   const aiAsked = hasInput(fields);
+  const saidAsk = typeof u.said === "string" && u.said.trim() !== "";
   // The same search, as a brief for the Discover page ("No matches? Find new creators online").
   const discoverBrief = (typeof u.said === "string" && u.said.trim()) ? u.said.trim().slice(0, 300)
     : [fields.talent && `${fields.talent} creators`, fields.city && `in ${fields.city}`, fields.language && `who post in ${fields.language}`, fields.followers && `${fields.followers} followers`].filter(Boolean).join(" ");
@@ -292,6 +293,8 @@ export default async function Page({ searchParams }) {
 
       <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${total} creators in the database`}
         sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "Showing the first 200. Narrow the filters." : "Filter by talent, niche, city, language, size, audience and platforms."}>
+        <details className="cx-filters-fold" open={!saidAsk}>
+        <summary>{saidAsk ? "Edit filters" : "Filters"}</summary>
         <form className="panel filters" method="get">
           <div className="fld"><label htmlFor="f-tc-talent">Talent or niche</label><input id="f-tc-talent" name="talent" defaultValue={fields.talent} placeholder="gym guys, dancers, food bloggers…" /></div>
           <div className="fld"><label htmlFor="f-tc-name">Name or @handle</label><input id="f-tc-name" name="name" defaultValue={fields.name} placeholder="Any" /></div>
@@ -316,16 +319,18 @@ export default async function Page({ searchParams }) {
             </fieldset>
           </div>
         </form>
+        </details>
         <datalist id="cities">{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
         {ai && (
-          <div className="ai-read tr-gap" data-testid="ai-read">
+          <div className="ai-read tr-gap" data-testid="ai-read" id="understood">
             <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : ai.mode === "rules" ? "Understood instantly" : "Read by Claude"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
             <div className="chips">
               {ai.filters.niches.length > 0 && <span className="tag">Talent: {ai.filters.niches.join(", ")}</span>}
               {ai.filters.names.length > 0 && <span className="tag">Name: {ai.filters.names.join(", ")}</span>}
               {ai.filters.cities.length > 0 && <span className="tag">City: {ai.filters.cities.join(", ")}</span>}
               {ai.filters.languages.length > 0 && <span className="tag">Language: {ai.filters.languages.join(", ")}</span>}
-              {(ai.filters.followersMin != null || ai.filters.followersMax != null) && <span className="tag">Followers: {ai.filters.followersMin != null ? fmtN(ai.filters.followersMin) : "any"} to {ai.filters.followersMax != null ? fmtN(ai.filters.followersMax) : "any"}</span>}
+              {fGender && <span className="tag">Gender: {fGender}</span>}
+              {(ai.filters.followersMin != null || ai.filters.followersMax != null) && <span className="tag">Followers: {ai.filters.followersMin != null && ai.filters.followersMax != null ? `${fmtN(ai.filters.followersMin)} to ${fmtN(ai.filters.followersMax)}` : ai.filters.followersMin != null ? `${fmtN(ai.filters.followersMin)} and up` : `up to ${fmtN(ai.filters.followersMax)}`}</span>}
             </div>
             {ai.note && <p className="hint" style={{ margin: "8px 0 0" }}>{ai.note}{(me.role === "owner" || me.role === "admin") && ai.mode === "keyword" ? <> <a className="link" href="/team/admin/ai">Set up Claude</a></> : null}</p>}
             {sugg.length > 0 && <div className="ai-sugg"><span className="hint">Widen the search:</span>{sugg.map((s) => <a key={s.label} className="chip" href={addHref(s.add)}>{s.label} <b>+{s.extra.toLocaleString("en-IN")}</b></a>)}</div>}
