@@ -8,7 +8,8 @@ import { upsertFromInstagram, compact, erBand, tierFor, int, str, parseCsv, mapC
 import { AGE_BANDS, audienceSummary } from "@/lib/net/audience";
 import { findSimilar } from "@/lib/net/lookalike";
 import { SKILLS, CITIES } from "@/lib/net/match";
-import { interpret, whereFor, rankRows, scoreSql, suggestions, logSearch, hasInput, normFields } from "@/lib/net/aisearch";
+import { interpret, whereFor, rankRows, scoreSql, suggestions, logSearch, hasInput, normFields, splitAsk } from "@/lib/net/aisearch";
+import VoiceAsk from "@/components/cx/VoiceAsk";
 import { creatorStatusLabel, nicheLabel, inrFull } from "@/components/team/labels";
 import { weekSeries } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, FilterBar, FilterChips, DataTable, Grid, Section, Card, AsideCard, InlineState, Pill, Split, Cell, Avatar, Pager, paginate, pageHref } from "@/components/ui";
@@ -92,6 +93,20 @@ export default async function Page({ searchParams }) {
   const u = searchParams ?? {};
   const ig = metaReady(env);
 
+  // One-sentence search (typed or spoken in the box at the top): split it into the finder's fields and show results.
+  if (typeof u.ask === "string" && u.ask.trim()) {
+    const f = splitAsk(u.ask);
+    const p = new URLSearchParams();
+    if (f.talent) p.set("talent", f.talent);
+    if (f.name) p.set("name", f.name);
+    if (f.city) p.set("city", f.city);
+    if (f.language) p.set("lang", f.language);
+    if (f.followers) p.set("followers", f.followers);
+    if (f.gender) p.set("gender", f.gender);
+    p.set("said", u.ask.trim().slice(0, 200));
+    redirect(`/team/creators?${p.toString()}#understood`);
+  }
+
   // Instagram lookup runs on GET (?lookup=handle) so the result survives the round-trip.
   let lookup = null;
   let lookupErr = u.lerr ?? "";
@@ -107,6 +122,10 @@ export default async function Page({ searchParams }) {
     name: u.name ?? "", city: u.city ?? "", language: u.lang ?? "", followers: u.followers ?? legacyFollowers,
   });
   const aiAsked = hasInput(fields);
+  const saidAsk = typeof u.said === "string" && u.said.trim() !== "";
+  // The same search, as a brief for the Discover page ("No matches? Find new creators online").
+  const discoverBrief = (typeof u.said === "string" && u.said.trim()) ? u.said.trim().slice(0, 300)
+    : [fields.talent && `${fields.talent} creators`, fields.city && `in ${fields.city}`, fields.language && `who post in ${fields.language}`, fields.followers && `${fields.followers} followers`].filter(Boolean).join(" ");
   const fGender = u.gender ?? "";
   const fEr = u.er ? parseFloat(u.er) : null;
   const fStatus = u.status ?? "";
@@ -261,9 +280,77 @@ export default async function Page({ searchParams }) {
       {dbErr && <div style={{ marginBottom: 16 }}><InlineState kind="error" label="Database not reachable.">{dbErr}</InlineState></div>}
       {flash && <div className={`note ${u.err ? "bad" : "good"}`} style={{ marginBottom: 16 }}>{flash}</div>}
 
+
+      <VoiceAsk action="/team/creators" label="Say or type who you need" button="Search"
+        placeholder="Fitness guys in Mumbai, Hindi, 50k to 2 lakh" defaultValue={typeof u.said === "string" ? u.said : ""} />
+      {!filtered && !seed && (
+        <div className="cx-ask-chips" aria-label="Example searches">
+          {["dancers in Delhi, Punjabi", "food bloggers Bengaluru under 1 lakh", "Mumbai ke fitness wale 50k se 2 lakh", "micro tech reviewers"].map((x) => (
+            <a key={x} href={`/team/creators?ask=${encodeURIComponent(x)}`}>{x}</a>
+          ))}
+        </div>
+      )}
+
+      <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${total} creators in the database`}
+        sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "Showing the first 200. Narrow the filters." : "Filter by talent, niche, city, language, size, audience and platforms."}>
+        <details className="cx-filters-fold" open={!saidAsk}>
+        <summary>{saidAsk ? "Edit filters" : "Filters"}</summary>
+        <form className="panel filters" method="get">
+          <div className="fld"><label htmlFor="f-tc-talent">Talent or niche</label><input id="f-tc-talent" name="talent" defaultValue={fields.talent} placeholder="gym guys, dancers, food bloggers…" /></div>
+          <div className="fld"><label htmlFor="f-tc-name">Name or @handle</label><input id="f-tc-name" name="name" defaultValue={fields.name} placeholder="Any" /></div>
+          <div className="fld"><label htmlFor="f-tc-city">City</label><input id="f-tc-city" name="city" list="cities" defaultValue={fields.city} placeholder="Bombay, Pune…" /></div>
+          <div className="fld"><label htmlFor="f-tc-lang">Language</label><input id="f-tc-lang" name="lang" defaultValue={fields.language} placeholder="Hindi, Gujarati…" /></div>
+          <div className="fld"><label htmlFor="f-tc-followers">Followers</label><input id="f-tc-followers" name="followers" defaultValue={fields.followers} placeholder="50k to 2 lakh, micro, 1M+" /></div>
+          <div className="fld"><label htmlFor="f-team-creators-q-1">Anything else</label><input id="f-team-creators-q-1" name="q" defaultValue={q} placeholder="Bio, tag, note…" /></div>
+          <button className="btn plum" type="submit">Search</button>
+          <div className="fld"><label htmlFor="f-team-creators-gender-6">Gender</label><select id="f-team-creators-gender-6" name="gender" defaultValue={fGender}><option value="">Any</option>{["Female", "Male", "Other"].map((s) => <option key={s}>{s}</option>)}</select></div>
+          <div className="fld"><label htmlFor="f-team-creators-er-7">Min engagement %</label><input id="f-team-creators-er-7" name="er" defaultValue={u.er ?? ""} placeholder="e.g. 2" /></div>
+          <div className="fld"><label htmlFor="f-team-creators-status-8">Status</label><select id="f-team-creators-status-8" name="status" defaultValue={fStatus}><option value="">Any</option>{[...CREATOR_STATUSES, ...extraStatuses].map((s) => <option key={s} value={s}>{creatorStatusLabel(s)}</option>)}</select></div>
+          <div className="fld"><label htmlFor="f-team-creators-sort-9">Sort</label><select id="f-team-creators-sort-9" name="sort" defaultValue={sort}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+          {filtered && <a className="btn ghost" href="/team/creators">Clear</a>}
+          <div className="finder-more">
+            <div className="fld"><label htmlFor="f-team-creators-like">Find creators like</label><input id="f-team-creators-like" name="like" defaultValue={u.like ?? ""} placeholder="@handle" autoCapitalize="none" spellCheck={false} /></div>
+            <div className="fld"><label htmlFor="f-team-creators-aud">Audience mostly</label><select id="f-team-creators-aud" name="aud" defaultValue={fAud}><option value="">Any</option><option value="women">Women (60%+)</option><option value="men">Men (60%+)</option></select></div>
+            <div className="fld"><label htmlFor="f-team-creators-acity">Audience city</label><input id="f-team-creators-acity" name="acity" list="cities" defaultValue={fACity} placeholder="In their top cities" /></div>
+            <div className="fld"><label htmlFor="f-team-creators-aage">Core audience age</label><select id="f-team-creators-aage" name="aage" defaultValue={fAge}><option value="">Any</option>{AGE_BANDS.map((b) => <option key={b} value={b}>{b}</option>)}</select></div>
+            <fieldset className="fld pf-filter">
+              <legend>Also on <span className="opt">— all ticked</span></legend>
+              <div className="chips">{PLATFORMS.map((p) => <label key={p.id} className="chip"><input type="checkbox" name="pf" value={p.id} defaultChecked={fPf.includes(p.id)} /><span>{p.label}</span></label>)}</div>
+            </fieldset>
+          </div>
+        </form>
+        </details>
+        <datalist id="cities">{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
+        {ai && (
+          <div className="ai-read tr-gap" data-testid="ai-read" id="understood">
+            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : ai.mode === "rules" ? "Understood instantly" : "Read by Claude"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
+            <div className="chips">
+              {ai.filters.niches.length > 0 && <span className="tag">Talent: {ai.filters.niches.join(", ")}</span>}
+              {ai.filters.names.length > 0 && <span className="tag">Name: {ai.filters.names.join(", ")}</span>}
+              {ai.filters.cities.length > 0 && <span className="tag">City: {ai.filters.cities.join(", ")}</span>}
+              {ai.filters.languages.length > 0 && <span className="tag">Language: {ai.filters.languages.join(", ")}</span>}
+              {fGender && <span className="tag">Gender: {fGender}</span>}
+              {(ai.filters.followersMin != null || ai.filters.followersMax != null) && <span className="tag">Followers: {ai.filters.followersMin != null && ai.filters.followersMax != null ? `${fmtN(ai.filters.followersMin)} to ${fmtN(ai.filters.followersMax)}` : ai.filters.followersMin != null ? `${fmtN(ai.filters.followersMin)} and up` : `up to ${fmtN(ai.filters.followersMax)}`}</span>}
+            </div>
+            {ai.note && <p className="hint" style={{ margin: "8px 0 0" }}>{ai.note}{(me.role === "owner" || me.role === "admin") && ai.mode === "keyword" ? <> <a className="link" href="/team/admin/ai">Set up Claude</a></> : null}</p>}
+            {sugg.length > 0 && <div className="ai-sugg"><span className="hint">Widen the search:</span>{sugg.map((s) => <a key={s.label} className="chip" href={addHref(s.add)}>{s.label} <b>+{s.extra.toLocaleString("en-IN")}</b></a>)}</div>}
+          </div>
+        )}
+
+        {fLike && !seed && !dbErr && <div className="note bad tr-gap">No creator @{fLike} in the database yet. Look them up on Instagram above, then search again.</div>}
+        {!seed && <div className="tr-gap"><FilterBar label="Sort creators">
+          <FilterChips name="sort" label="Sort by" current={sort} hrefFor={sortHref} options={SORTS.map(([value, label]) => ({ value, label }))} />
+        </FilterBar></div>}
+        <DataTable caption="Creators" columns={columns} rows={pg.rows} rowHref={(c) => `/team/creators/${c.id}`} scroll
+          empty={{ title: filtered ? "No creator matches these filters." : "No creators yet.", body: filtered ? "Loosen a filter, or let the agent find new creators online for this search." : "Import your existing sheet below, add creators by hand, find new ones online, or share the creator sign-up page so they join themselves.", action: filtered
+            ? <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(discoverBrief)}`}>Discover new creators</a><a className="btn sm" href="/team/creators">Clear the filters</a></span>
+            : <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm" href="#add">Add creators</a><a className="btn sm plum" href="/team/discovery">Discover creators</a></span> }} />
+        <Pager p={pg} noun={["creator", "creators"]} label="Creator pages" hrefFor={(n) => pageHref(u, n, { path: "/team/creators", hash: "#finder", drop: ["ok", "err", "lerr", "lookup"] })} />
+      </Section>
+
       <KpiStrip label="Creator database at a glance" items={[
         { label: "Creators", value: kn(kpi?.n), spark: joined, sparkLabel: "Creators added per week, last 12 weeks", foot: `+${joinedN} in 12 weeks · blacklist excluded` },
-        { label: "Verified", value: kn(kpi?.v), foot: "numbers checked on Instagram" },
+        { label: "Numbers checked", value: kn(kpi?.v), foot: "followers confirmed on Instagram" },
         { label: "With a portal login", value: kn(kpi?.logins), foot: "can apply and accept deals" },
         { featured: true, label: "Average engagement", value: avgEr, foot: "across creators with an engagement figure" },
       ]} />
@@ -281,7 +368,7 @@ export default async function Page({ searchParams }) {
               <input className="in tr-grow" name="lookup" aria-label="Instagram handle or link" placeholder="@handle or instagram.com/handle" required defaultValue={lookup?.handle ?? u.lookup ?? ""} />
               <button className="btn plum" type="submit" disabled={!ig}>Look up</button>
             </form>
-            {!ig && <p className="hint" style={{ margin: "10px 0 0" }}>Connect Colatch's Instagram business account (META_ACCESS_TOKEN and META_IG_USER_ID in Vercel) to pull live followers and engagement. Until then, add creators by hand or import a sheet below.</p>}
+            {!ig && <p className="hint" style={{ margin: "10px 0 0" }}>Instagram isn't connected yet, so live followers can't be pulled here. {me.role === "owner" || me.role === "admin" ? "Set it up in Admin (Meta app keys in Vercel)." : "Ask an admin to connect it."} Until then, add creators by hand or import a sheet below.</p>}
             {lookupErr && <div className="note bad" style={{ marginTop: 14 }}>{lookupErr}</div>}
             {lookup && (
               <div className="tr-lookup">
@@ -310,57 +397,6 @@ export default async function Page({ searchParams }) {
             : <Card><p className="small" style={{ margin: 0 }}><b>Every creator has a quality score.</b> New sign-ups and imports land here.</p></Card>}
         </Section>
       </Grid>
-
-      <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${total} creators in the database`}
-        sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "Showing the first 200. Narrow the filters." : "Filter by talent, niche, city, language, size, audience and platforms."}>
-        <form className="panel filters" method="get">
-          <div className="fld"><label htmlFor="f-tc-talent">Talent or niche</label><input id="f-tc-talent" name="talent" defaultValue={fields.talent} placeholder="gym guys, dancers, food bloggers…" /></div>
-          <div className="fld"><label htmlFor="f-tc-name">Name or @handle</label><input id="f-tc-name" name="name" defaultValue={fields.name} placeholder="Any" /></div>
-          <div className="fld"><label htmlFor="f-tc-city">City</label><input id="f-tc-city" name="city" list="cities" defaultValue={fields.city} placeholder="Bombay, Pune…" /></div>
-          <div className="fld"><label htmlFor="f-tc-lang">Language</label><input id="f-tc-lang" name="lang" defaultValue={fields.language} placeholder="Hindi, Gujarati…" /></div>
-          <div className="fld"><label htmlFor="f-tc-followers">Followers</label><input id="f-tc-followers" name="followers" defaultValue={fields.followers} placeholder="50k to 2 lakh, micro, 1M+" /></div>
-          <div className="fld"><label htmlFor="f-team-creators-q-1">Anything else</label><input id="f-team-creators-q-1" name="q" defaultValue={q} placeholder="Bio, tag, note…" /></div>
-          <button className="btn plum" type="submit">Search</button>
-          <div className="fld"><label htmlFor="f-team-creators-gender-6">Gender</label><select id="f-team-creators-gender-6" name="gender" defaultValue={fGender}><option value="">Any</option>{["Female", "Male", "Other"].map((s) => <option key={s}>{s}</option>)}</select></div>
-          <div className="fld"><label htmlFor="f-team-creators-er-7">Min engagement %</label><input id="f-team-creators-er-7" name="er" defaultValue={u.er ?? ""} placeholder="e.g. 2" /></div>
-          <div className="fld"><label htmlFor="f-team-creators-status-8">Status</label><select id="f-team-creators-status-8" name="status" defaultValue={fStatus}><option value="">Any</option>{[...CREATOR_STATUSES, ...extraStatuses].map((s) => <option key={s} value={s}>{creatorStatusLabel(s)}</option>)}</select></div>
-          <div className="fld"><label htmlFor="f-team-creators-sort-9">Sort</label><select id="f-team-creators-sort-9" name="sort" defaultValue={sort}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-          {filtered && <a className="btn ghost" href="/team/creators">Clear</a>}
-          <div className="finder-more">
-            <div className="fld"><label htmlFor="f-team-creators-like">Find creators like</label><input id="f-team-creators-like" name="like" defaultValue={u.like ?? ""} placeholder="@handle" autoCapitalize="none" spellCheck={false} /></div>
-            <div className="fld"><label htmlFor="f-team-creators-aud">Audience mostly</label><select id="f-team-creators-aud" name="aud" defaultValue={fAud}><option value="">Any</option><option value="women">Women (60%+)</option><option value="men">Men (60%+)</option></select></div>
-            <div className="fld"><label htmlFor="f-team-creators-acity">Audience city</label><input id="f-team-creators-acity" name="acity" list="cities" defaultValue={fACity} placeholder="In their top cities" /></div>
-            <div className="fld"><label htmlFor="f-team-creators-aage">Core audience age</label><select id="f-team-creators-aage" name="aage" defaultValue={fAge}><option value="">Any</option>{AGE_BANDS.map((b) => <option key={b} value={b}>{b}</option>)}</select></div>
-            <fieldset className="fld pf-filter">
-              <legend>Also on <span className="opt">— all ticked</span></legend>
-              <div className="chips">{PLATFORMS.map((p) => <label key={p.id} className="chip"><input type="checkbox" name="pf" value={p.id} defaultChecked={fPf.includes(p.id)} /><span>{p.label}</span></label>)}</div>
-            </fieldset>
-          </div>
-        </form>
-        <datalist id="cities">{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
-        {ai && (
-          <div className="ai-read tr-gap" data-testid="ai-read">
-            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : ai.mode === "rules" ? "Understood instantly" : "Read by Claude"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
-            <div className="chips">
-              {ai.filters.niches.length > 0 && <span className="tag">Talent: {ai.filters.niches.join(", ")}</span>}
-              {ai.filters.names.length > 0 && <span className="tag">Name: {ai.filters.names.join(", ")}</span>}
-              {ai.filters.cities.length > 0 && <span className="tag">City: {ai.filters.cities.join(", ")}</span>}
-              {ai.filters.languages.length > 0 && <span className="tag">Language: {ai.filters.languages.join(", ")}</span>}
-              {(ai.filters.followersMin != null || ai.filters.followersMax != null) && <span className="tag">Followers: {ai.filters.followersMin != null ? fmtN(ai.filters.followersMin) : "any"} to {ai.filters.followersMax != null ? fmtN(ai.filters.followersMax) : "any"}</span>}
-            </div>
-            {ai.note && <p className="hint" style={{ margin: "8px 0 0" }}>{ai.note}{(me.role === "owner" || me.role === "admin") && ai.mode === "keyword" ? <> <a className="link" href="/team/admin/ai">Set up Claude</a></> : null}</p>}
-            {sugg.length > 0 && <div className="ai-sugg"><span className="hint">Widen the search:</span>{sugg.map((s) => <a key={s.label} className="chip" href={addHref(s.add)}>{s.label} <b>+{s.extra.toLocaleString("en-IN")}</b></a>)}</div>}
-          </div>
-        )}
-
-        {fLike && !seed && !dbErr && <div className="note bad tr-gap">No creator @{fLike} in the database yet. Look them up on Instagram above, then search again.</div>}
-        {!seed && <div className="tr-gap"><FilterBar label="Sort creators">
-          <FilterChips name="sort" label="Sort by" current={sort} hrefFor={sortHref} options={SORTS.map(([value, label]) => ({ value, label }))} />
-        </FilterBar></div>}
-        <DataTable caption="Creators" columns={columns} rows={pg.rows} rowHref={(c) => `/team/creators/${c.id}`} scroll
-          empty={{ title: filtered ? "No creator matches these filters." : "No creators yet.", body: filtered ? "Loosen a filter, or look the creator up on Instagram above." : "Import your existing sheet below, add creators by hand, or share the creator sign-up page so they join themselves.", action: filtered ? <a className="btn sm" href="/team/creators">Clear the filters</a> : <a className="btn sm" href="#add">Add creators</a> }} />
-        <Pager p={pg} noun={["creator", "creators"]} label="Creator pages" hrefFor={(n) => pageHref(u, n, { path: "/team/creators", hash: "#finder", drop: ["ok", "err", "lerr", "lookup"] })} />
-      </Section>
 
       <Section id="add" title="Add creators" sub="One by hand, or a whole sheet at once. Existing handles are updated, never duplicated.">
         <Grid cols={2}>

@@ -60,6 +60,83 @@ export function parseFollowers(text: string): { min: number | null; max: number 
   return { min: null, max: null };
 }
 
+// ------------------------------------------------------------------ one sentence -> fields (voice and "Ask" box)
+const DEV_DIGITS = '०१२३४५६७८९';
+const NUM_WORDS: Record<string, string> = {
+  ek: '1', do: '2', teen: '3', tin: '3', char: '4', chaar: '4', paanch: '5', panch: '5', das: '10', bees: '20', tees: '30',
+  chaalis: '40', chalis: '40', pachaas: '50', pachas: '50', saath: '60', sau: '100', dedh: '1.5', dhai: '2.5', dhaai: '2.5', adhai: '2.5',
+  'एक': '1', 'दो': '2', 'तीन': '3', 'चार': '4', 'पांच': '5', 'पाँच': '5', 'दस': '10', 'बीस': '20', 'तीस': '30', 'चालीस': '40',
+  'पचास': '50', 'साठ': '60', 'सौ': '100', 'डेढ़': '1.5', 'डेढ': '1.5', 'ढाई': '2.5',
+};
+const GENDER_WORDS: Record<string, 'Male' | 'Female'> = {
+  ladke: 'Male', ladka: 'Male', ladko: 'Male', boys: 'Male', boy: 'Male', male: 'Male', men: 'Male', mard: 'Male', 'लड़के': 'Male', 'लड़का': 'Male',
+  ladkiyan: 'Female', ladkiya: 'Female', ladki: 'Female', girls: 'Female', girl: 'Female', female: 'Female', women: 'Female', 'लड़कियां': 'Female', 'लड़कियाँ': 'Female', 'लड़की': 'Female',
+};
+const ASK_STOP = new Set(('find need want show me get search look looking for some any all the a an of and with who whose that is are ' +
+  'creator creators influencer influencers people person profiles profile account accounts followers follower subscribers ' +
+  'in from at around near based city language languages speak speaks speaking talk talks talking post posts posting content ' +
+  'chahiye chaiye dikhao dikha do mujhe hume humein hamein ka ki ke wale wali waale waali mein me se par aur bhi koi kuch ' +
+  'वाले वाली के की का में से और चाहिए दिखाओ क्रिएटर क्रिएटर्स इन्फ्लुएंसर bolte bolti bolne bolta ho hai hain jo जो बोलते हो है').split(/\s+/));
+
+/**
+ * Splits one free sentence, typed or spoken, English, Hinglish or Hindi, into the finder's fields:
+ * "gym guys in Bombay who speak Hindi, 50k to 2 lakh" -> talent "gym guys", city "Bombay", language "Hindi", followers "50k to 2 lakh".
+ * Pure rules, no AI: whatever isn't a city, language, follower size or @handle becomes the talent.
+ */
+export function splitAsk(raw: string): Required<Fields> & { gender: '' | 'Male' | 'Female' } {
+  let t = String(raw || '').normalize('NFC').replace(/[\u0000-\u001f]/g, ' ').slice(0, 300);
+  t = t.replace(/[०-९]/g, (d) => String(DEV_DIGITS.indexOf(d)));
+  // Devanagari connecting words -> the Hinglish the rules below understand.
+  t = t.replace(/(^|\s)से(?=\s|$)/g, '$1se').replace(/(^|\s)तक(?=\s|$)/g, '$1tak').replace(/(^|\s)(ज़्यादा|ज्यादा|अधिक)(?=\s|$)/g, '$1zyada')
+    .replace(/(^|\s)ऊपर(?=\s|$)/g, '$1upar').replace(/(^|\s)कम(?=\s|$)/g, '$1kam');
+  // Spoken Hindi/Hinglish numbers before a unit: "pachaas hazaar" -> 50k, "dedh lakh" -> 1.5 lakh, "दो लाख" -> 2 lakh.
+  const unit = String.raw`(hazaar|hazar|hajar|hazaaar|thousand|k|lakh|lakhs|lac|lacs|crore|crores|हज़ार|हजार|लाख|करोड़|करोड)`;
+  t = t.replace(new RegExp(`(^|\\s)(${Object.keys(NUM_WORDS).join('|')})\\s+${unit}(?=\\s|$|[,.])`, 'giu'), (_m, pre, w, u) => `${pre}${NUM_WORDS[w.toLowerCase()]} ${u}`);
+  t = t.replace(/(\d)\s*(hazaar|hazar|hajar|hazaaar)\b/gi, '$1k');
+  t = t.replace(/(\d)\s*(हज़ार|हजार)/g, '$1k').replace(/(\d)\s*लाख/g, '$1 lakh').replace(/(\d)\s*(करोड़|करोड)/g, '$1 crore');
+  const out = { talent: '', name: '', city: '', language: '', followers: '' };
+  // @handles
+  const handles = t.match(/@[a-z0-9._]{2,30}/gi) || [];
+  if (handles.length) { out.name = handles.join(', '); for (const h of handles) t = t.replace(h, ' '); }
+  // follower size (Hinglish "50k se 2 lakh", "2 lakh tak", "1 lakh se zyada" included)
+  const num = String.raw`\d+(?:\.\d+)?\s*(?:k|thousand|lakhs?|lacs?|l|million|mn|m|crores?|cr)?`;
+  const sizeRes = [
+    new RegExp(`(?:between\\s+)?${num}\\s*(?:-|–|to|and|se)\\s*${num}(?:\\s*(?:followers?|subscribers?|tak))?`, 'i'),
+    new RegExp(`(?:under|below|less than|upto|up to|max|within)\\s*${num}(?:\\s*(?:followers?|subscribers?))?`, 'i'),
+    new RegExp(`(?:over|above|more than|at least|min(?:imum)?)\\s*${num}(?:\\s*(?:followers?|subscribers?))?`, 'i'),
+    new RegExp(`${num}\\s*(?:\\+|plus|or more|se zyada|se jyada|se upar|se adhik)(?:\\s*(?:followers?|subscribers?))?`, 'i'),
+    new RegExp(`${num}\\s*(?:tak|se kam)(?:\\s*(?:followers?|subscribers?))?`, 'i'),
+    new RegExp(`${num}\\s*(?:followers?|subscribers?)`, 'i'),
+    /\b(nano|micro|mid|macro|mega)\b(?:[- ]?(?:tier|influencers?|creators?))?/i,
+  ];
+  for (const re of sizeRes) {
+    const m = t.match(re);
+    if (!m) continue;
+    let f = m[0].replace(/\bse\s+(zyada|jyada|upar|adhik)\b/i, '+').replace(/\bse\s+kam\b/i, '').replace(/\btak\b/i, '');
+    if (/\b(tak|se kam)\b/i.test(m[0]) && !/\bse\b.*\d/i.test(m[0].replace(/se kam/i, ''))) f = `under ${f.trim()}`;
+    f = f.replace(/\bse\b/i, 'to').replace(/\s+/g, ' ').trim();
+    const p = parseFollowers(f);
+    if (p.min != null || p.max != null) { out.followers = f; t = t.replace(m[0], ' '); break; }
+  }
+  // cities and languages (two-word names first)
+  const words = t.replace(/[,.;:!?()"'|/]+/g, ' ').split(/\s+/).filter(Boolean);
+  const used = new Array(words.length).fill(false);
+  const cities: string[] = [], langs: string[] = [];
+  let gender: '' | 'Male' | 'Female' = '';
+  for (let i = 0; i < words.length; i++) {
+    const two = i + 1 < words.length ? `${words[i]} ${words[i + 1]}`.toLowerCase() : '';
+    if (two && CITY_ALIASES[two]) { cities.push(`${words[i]} ${words[i + 1]}`); used[i] = used[i + 1] = true; i++; continue; }
+    const w = words[i].toLowerCase();
+    if (CITY_ALIASES[w]) { cities.push(words[i]); used[i] = true; continue; }
+    if (LANG_ALIASES[w]) { langs.push(words[i]); used[i] = true; continue; }
+    if (GENDER_WORDS[w]) { gender = gender && gender !== GENDER_WORDS[w] ? '' : GENDER_WORDS[w]; used[i] = true; continue; }
+  }
+  out.city = cities.join(', ');
+  out.language = langs.join(', ');
+  out.talent = words.filter((w, i) => !used[i] && !ASK_STOP.has(w.toLowerCase())).join(' ').slice(0, 120);
+  return { ...normFields(out), gender };
+}
+
 // ------------------------------------------------------------------ local rules (keyword mode)
 export const CITY_ALIASES: Record<string, string> = {
   bombay: 'Mumbai', bom: 'Mumbai', mumbai: 'Mumbai', bangalore: 'Bengaluru', bengaluru: 'Bengaluru', blr: 'Bengaluru',
@@ -70,6 +147,14 @@ export const CITY_ALIASES: Record<string, string> = {
   trivandrum: 'Thiruvananthapuram', thiruvananthapuram: 'Thiruvananthapuram', mysore: 'Mysuru', mysuru: 'Mysuru', goa: 'Goa',
   bhopal: 'Bhopal', patna: 'Patna', nagpur: 'Nagpur', vizag: 'Visakhapatnam', visakhapatnam: 'Visakhapatnam', thane: 'Thane',
 };
+// Devanagari spellings, so a Hindi voice search ("मुंबई में फिटनेस") still lands on the right city.
+Object.assign(CITY_ALIASES, {
+  'मुंबई': 'Mumbai', 'मुम्बई': 'Mumbai', 'बॉम्बे': 'Mumbai', 'बम्बई': 'Mumbai', 'दिल्ली': 'Delhi', 'नई दिल्ली': 'Delhi',
+  'बेंगलुरु': 'Bengaluru', 'बैंगलोर': 'Bengaluru', 'बंगलौर': 'Bengaluru', 'कोलकाता': 'Kolkata', 'चेन्नई': 'Chennai', 'पुणे': 'Pune',
+  'हैदराबाद': 'Hyderabad', 'अहमदाबाद': 'Ahmedabad', 'जयपुर': 'Jaipur', 'लखनऊ': 'Lucknow', 'गुड़गांव': 'Gurugram', 'गुरुग्राम': 'Gurugram',
+  'चंडीगढ़': 'Chandigarh', 'सूरत': 'Surat', 'इंदौर': 'Indore', 'नोएडा': 'Noida', 'गोवा': 'Goa', 'वडोदरा': 'Vadodara', 'नागपुर': 'Nagpur',
+  'भोपाल': 'Bhopal', 'पटना': 'Patna', 'ठाणे': 'Thane',
+});
 export const LANG_ALIASES: Record<string, string> = {
   hindi: 'Hindi', 'हिंदी': 'Hindi', english: 'English', gujarati: 'Gujarati', 'ગુજરાતી': 'Gujarati', marathi: 'Marathi', 'मराठी': 'Marathi',
   tamil: 'Tamil', 'தமிழ்': 'Tamil', telugu: 'Telugu', 'తెలుగు': 'Telugu', kannada: 'Kannada', 'ಕನ್ನಡ': 'Kannada', malayalam: 'Malayalam', 'മലയാളം': 'Malayalam',

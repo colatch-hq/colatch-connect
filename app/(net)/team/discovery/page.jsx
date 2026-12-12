@@ -15,8 +15,9 @@ import {
   DISCOVERY_CAPS, BLOCKED_DOMAINS, profileUrl, creatorHandle,
 } from "@/lib/net/discovery";
 import { PageHead, Card, Pill, Kpis, Empty } from "@/components/cx/parts";
+import VoiceAsk from "@/components/cx/VoiceAsk";
 
-export const metadata = { title: "Discovery agent", robots: { index: false, follow: false } };
+export const metadata = { title: "Discover creators", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 // A run reads the web and confirms each candidate, which takes up to about 90 seconds.
 export const maxDuration = 150;
@@ -104,7 +105,7 @@ export default async function Page({ searchParams }) {
   const ig = metaReady(env), yt = youtubeReady();
   return (
     <TeamShell active="discovery" email={me.email} role={me.role}>
-      <PageHead eyebrow="Marketplace · Discovery agent" title="Find <b>real creators</b>."
+      <PageHead eyebrow="Marketplace · Discover creators" title="Find <b>new creators</b> online."
         sub="Describe who you need. The agent searches the public web with Claude, checks each handle through Instagram's and YouTube's official APIs, and puts them here for you to approve. Nothing is added to Creators until a person clicks Approve." />
       <Flash sp={searchParams} />
       <Kpis label="Discovery at a glance" items={[
@@ -119,9 +120,10 @@ export default async function Page({ searchParams }) {
             {!cfg && <p className="note bad">Add the Claude key in <a href="/team/admin/ai">Admin › Claude AI</a> first. The agent uses Claude to read the web.</p>}
             {off && <p className="note bad">The Discovery agent is switched off.</p>}
             <form action={run}>
-              <div className="fld"><label htmlFor="d-brief">Who are you looking for?</label>
-                <textarea id="d-brief" name="brief" rows={3} maxLength={300} required
-                  placeholder="e.g. Fitness creators in Mumbai who post in Hindi, 50k to 2 lakh followers" /></div>
+              <div className="fld"><label htmlFor="d-brief">Who are you looking for? Type it or tap the mic.</label>
+                <VoiceAsk mode="dictate" name="brief" rows={3} maxLength={300} label="Who are you looking for?"
+                  placeholder="e.g. Fitness creators in Mumbai who post in Hindi, 50k to 2 lakh followers"
+                  defaultValue={typeof searchParams?.brief === "string" ? searchParams.brief.slice(0, 300) : ""} /></div>
               <button className="btn plum" style={{ marginTop: 12 }} disabled={!cfg || off || !canRun}>Find creators</button>
               <p className="hint" style={{ marginTop: 10 }}>
                 Takes about a minute. At most {DISCOVERY_CAPS.searches} web searches and {DISCOVERY_CAPS.candidates} candidates per search. {canRun ? "" : "Only owners and admins can start a search; anyone on the team can review."}

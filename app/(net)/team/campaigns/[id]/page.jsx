@@ -148,6 +148,18 @@ export default async function Page({ params, searchParams }) {
   const deals = new Map(((await env.DB.prepare("SELECT id, application_id FROM creator_deals WHERE campaign_id=?").bind(id).all()).results ?? []).map((d) => [d.application_id, d.id]));
   const appliedHandles = new Set(apps.map((a) => a.handle));
   const pool = (await rankCreators(env, k, 40)).filter((x) => !appliedHandles.has(x.c.handle));
+  // This brief's needs as a creator search and as a Discover brief, so nobody types the requirements twice.
+  const csv = (v) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean).join(", ");
+  const fol = k.min_followers && k.max_followers ? `${k.min_followers} to ${k.max_followers}` : k.min_followers ? `${k.min_followers}+` : k.max_followers ? `under ${k.max_followers}` : "";
+  const bq = new URLSearchParams();
+  if (csv(k.talent_types) || csv(k.niche)) bq.set("talent", [csv(k.talent_types), csv(k.niche)].filter(Boolean).join(", "));
+  if (csv(k.city)) bq.set("city", csv(k.city));
+  if (csv(k.languages)) bq.set("lang", csv(k.languages));
+  if (fol) bq.set("followers", fol);
+  if (k.gender && k.gender !== "Any") bq.set("gender", k.gender);
+  const briefSearch = bq.toString();
+  const briefDiscover = [csv(k.talent_types) || csv(k.niche) || "creators", csv(k.city) && `in ${csv(k.city)}`, csv(k.languages) && `who post in ${csv(k.languages)}`,
+    fol && `${fol} followers`, k.brand && `for a ${k.brand} campaign`].filter(Boolean).join(" ").slice(0, 300);
   let ai = {};
   try { ai = JSON.parse(k.ai_notes || "{}"); } catch {}
   const flags = checkBrief([k.raw_brief, k.brief, k.title, k.brand].join(" "));
@@ -299,7 +311,11 @@ export default async function Page({ params, searchParams }) {
           {k.source === "client" && <p className="hint"><b>{k.client_name}</b>{k.client_company ? ` · ${k.client_company}` : ""}<br />{k.client_email}{k.client_phone ? ` · ${k.client_phone}` : ""}</p>}
         </AsideCard>}
       </>}>
-        <Section id="pool" title="Matching creators who haven't applied" sub="From Colatch's database, ranked by the same engine.">
+        <Section id="pool" title="Matching creators who haven't applied" sub="From Colatch's database, ranked by the same engine."
+          actions={<span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <a className="btn sm" href={`/team/creators?${briefSearch}#understood`}>Search all creators</a>
+            <a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(briefDiscover)}`}>Discover new creators</a>
+          </span>}>
           <DataTable caption="Matching creators who haven't applied" columns={poolCols} rows={pool} rowKey={({ c }) => c.id}
             empty={<Card><p className="small" style={{ margin: 0 }}><b>No one else in the database fits yet.</b> Loosen a hard requirement, import more creators, or share <code className="k">{origin}/join</code> with {chips[0]?.toLowerCase() || "creator"} communities.</p></Card>} />
         </Section>

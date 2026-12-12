@@ -93,10 +93,10 @@ export default async function Page({ searchParams }) {
   return (
     <TeamShell active="admin" email={me.email} role={me.role}>
       <PageHead eyebrow="Admin · Claude AI" title="Claude <b>AI key</b>."
-        sub="Powers the free-text creator search and brief reading. Only owners and admins can see this page. The key is tested before it is saved, stored encrypted, and never shown again." />
+        sub="Turns on smart search for unusual words, brief reading from pasted WhatsApp messages, and Discover creators. Everyday creator search (cities, languages, follower ranges, voice) already works without it. Only owners and admins see this page; the key is tested before saving, stored encrypted, and never shown again." />
       <Flash sp={searchParams} />
       <Kpis label="Claude at a glance" items={[
-        { label: "Status", value: live ? "On" : "Off", foot: st.source === "settings" ? `key ending ${st.last4}` : st.source === "env" ? `Vercel setting, ending ${st.last4}` : "no key yet", feat: live },
+        { label: "Status", value: live ? "On" : "Not set up", foot: st.source === "settings" ? `key ending ${st.last4}` : st.source === "env" ? `Vercel setting, ending ${st.last4}` : "add the key below", feat: live },
         { label: "Calls today", value: num(use.today), foot: `limit ${num(use.caps.platform)} a day · ${num(use.caps.perUser)} per person` },
         { label: "Calls, 30 days", value: num(t.n), foot: `${num(t.failed)} failed` },
         { label: "Tokens, 30 days", value: num(Number(t.tin || 0) + Number(t.tout || 0)), foot: `${num(t.tin)} in · ${num(t.tout)} out` },

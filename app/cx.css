@@ -505,3 +505,35 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
   .cx-pubnav a:not([href="/login"]){display:none}
   .cx-pubcta{padding:0 10px}
 }
+
+/* ------------------------------------------------------------------ ask box + voice (components/cx/VoiceAsk.jsx) */
+.cx-ask{display:flex;flex-direction:column;gap:6px;background:var(--paper);border-radius:var(--r);padding:12px}
+.cx-ask-row{display:flex;align-items:center;gap:8px}
+.cx-ask input[type=search]{flex:1;min-width:0;height:44px;border:1px solid var(--line-3);border-radius:10px;padding:0 14px;font:inherit;font-size:15px;background:var(--paper);color:var(--ink)}
+.cx-ask input[type=search]:focus{outline:2px solid var(--p500);outline-offset:1px}
+.cx-ask .cx-btn.pri{height:44px;padding:0 16px;font-size:14px}
+.cx-voice{display:inline-flex;align-items:center;gap:6px;flex:none}
+.cx-mic{width:44px;height:44px;border-radius:50%;border:1px solid var(--line-3);background:var(--paper);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.cx-mic.on{background:#E5484D;border-color:#E5484D;color:#fff;animation:cx-pulse 1.2s ease-in-out infinite}
+@keyframes cx-pulse{0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.45)}50%{box-shadow:0 0 0 8px rgba(229,72,77,0)}}
+@media (prefers-reduced-motion:reduce){.cx-mic.on{animation:none}}
+.cx-voice-lang{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.cx-voice-lang button{border:0;background:transparent;padding:4px 7px;font-size:11.5px;color:var(--ink-4);cursor:pointer}
+.cx-voice-lang button.on{background:var(--active);color:var(--ink);font-weight:600}
+.cx-voice-note{color:var(--ink-4);font-size:12px}
+.cx-dictate textarea{width:100%;border:1px solid var(--line-3);border-radius:10px;padding:10px 12px;font:inherit;font-size:14px;background:var(--paper);color:var(--ink);resize:vertical}
+.cx-dictate-bar{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
+.cx-ask-chips{display:flex;gap:6px;flex-wrap:wrap}
+.cx-ask-chips a{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--hover);color:var(--ink-3)}
+.cx-ask-chips a:hover{color:var(--ink);background:var(--active)}
+@media (max-width:640px){
+  .cx-ask-row{flex-wrap:wrap}
+  .cx-ask input[type=search]{flex:1 1 100%;order:0}
+  .cx-voice{order:1}
+  .cx-ask .cx-btn.pri{order:2;margin-left:auto}
+}
+.cx-filters-fold>summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--ink-3);padding:6px 2px;list-style:none;display:inline-flex;align-items:center;gap:6px}
+.cx-filters-fold>summary::-webkit-details-marker{display:none}
+.cx-filters-fold>summary::before{content:"▸";transition:transform .15s}
+.cx-filters-fold[open]>summary::before{transform:rotate(90deg)}
+.cx-filters-fold[open]>summary{margin-bottom:8px}
