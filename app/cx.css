@@ -422,6 +422,15 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .net .cx .ui-aside__title{font-size:14px}
 .net .cx :is(.ui-card,.card,.panel,.ui-table-wrap,.ui-kpi){background:var(--paper);border:0;border-radius:12px;box-shadow:none}
 .net .cx .ui-card--night{background:var(--paper);color:var(--ink)}
+.net .cx .ui-card--night{box-shadow:none;border:0}
+.net .cx .ui-card--night::before{display:none}
+.net .cx .ui-card--night :is(h2,h3,b,strong){color:var(--ink)}
+.net .cx .ui-card--night :is(p,li,dd,ol,ul,span){color:var(--ink-3)}
+.net .cx .ui-card--night a:not(.btn-foil):not(.btn):not(.cx-btn){color:var(--link)}
+.net .cx .ui-card--night .ui-aside__eb{color:var(--gold-ink)}
+.net .cx .ui-card--night .ui-aside__foot{border-color:var(--line)}
+.net .cx .ui-card--night .v2b-facts>div{border-color:var(--line)}
+.net .cx .ui-card--night :is(.v2b-facts dt,.v2b-facts dd small){color:var(--ink-4)}
 .net .cx .ui-kpi{padding:16px}
 .net .cx .ui-kpi__label{font-size:12px;font-weight:400;color:var(--ink-4)}
 .net .cx .ui-kpi__value{font-family:var(--font);font-size:22px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
