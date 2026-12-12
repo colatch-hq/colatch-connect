@@ -2,6 +2,7 @@ import "../net.css";
 import "../cx.css";
 import Brand from "./_ui/Brand";
 import FormGuard from "@/components/FormGuard";
+import InstallApp from "@/components/InstallApp";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,9 @@ export const metadata = {
   title: { default: "Colatch Connect: brand deals with Indian creators", template: "%s · Colatch" },
   description: DESC,
   applicationName: "Colatch Connect",
+  manifest: "/connect.webmanifest",
+  appleWebApp: { capable: true, title: "Colatch", statusBarStyle: "default" },
+  icons: { apple: "/img/apple-touch-icon.png" },
   openGraph: { type: "website", siteName: "Colatch Connect", title: "Colatch Connect: brand deals with Indian creators", description: DESC, locale: "en_IN", url: SITE },
   twitter: { card: "summary", title: "Colatch Connect", description: DESC },
 };
@@ -27,6 +31,7 @@ export default function NetLayout({ children }) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ORG_LD }} />
       <Brand />
       <FormGuard />
+      <InstallApp />
       {children}
     </div>
   );

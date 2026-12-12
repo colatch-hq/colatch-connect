@@ -177,7 +177,9 @@ export function shortDate(v: unknown): string {
 /** The label shown wherever the split appears, e.g. "Self-reported from Instagram Insights · updated 16 Nov 2026". */
 export function audienceSourceLabel(creator: { audience_source?: string | null; audience_updated_at?: unknown }): string {
   const when = shortDate(creator?.audience_updated_at);
-  const base = creator?.audience_source === 'team_checked'
+  const base = creator?.audience_source === 'instagram_api'
+    ? 'From Instagram directly (the creator connected their account)'
+    : creator?.audience_source === 'team_checked'
     ? 'From Instagram Insights, checked against a screenshot by Colatch'
     : 'Self-reported from Instagram Insights';
   return when ? `${base} · updated ${when}` : base;

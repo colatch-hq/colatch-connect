@@ -14,10 +14,10 @@ const TIER_MARK = { Rising: "◆", Trusted: "✦", Gold: "★", Icon: "♛" };
 /** Load Ubuntu from Google Fonts as TTF (Satori can't read woff2). Falls back to the built-in font if anything fails. */
 async function font(weight, text) {
   try {
-    const css = await fetch(`https://fonts.googleapis.com/css2?family=Ubuntu:wght@${weight}&text=${encodeURIComponent(text)}`, { cache: "force-cache" }).then((r) => r.text());
+    const css = await fetch(`https://fonts.googleapis.com/css2?family=Ubuntu:wght@${weight}&text=${encodeURIComponent(text)}`, { cache: "force-cache", signal: AbortSignal.timeout(5000) }).then((r) => r.text());
     const url = css.match(/src: url\((.+?)\) format\('(opentype|truetype)'\)/)?.[1];
     if (!url) return null;
-    return await fetch(url, { cache: "force-cache" }).then((r) => r.arrayBuffer());
+    return await fetch(url, { cache: "force-cache", signal: AbortSignal.timeout(5000) }).then((r) => r.arrayBuffer());
   } catch {
     return null;
   }

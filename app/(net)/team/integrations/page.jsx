@@ -10,6 +10,12 @@ import { env } from "@/lib/net/env";
 import { audit, logError } from "@/lib/net/security";
 import { EVENTS, EVENT_LABEL, MAX_ATTEMPTS, checkUrl, newSecret, parseEvents, sendTest } from "@/lib/net/webhooks";
 import { requireTeam } from "../_guard";
+import { createKey, revokeKey, listKeys, RATE_PER_MINUTE } from "@/lib/net/apikeys";
+import { metaReady } from "@/lib/net/meta";
+import { youtubeReady } from "@/lib/net/discovery";
+import { razorpayReady } from "@/lib/net/payments";
+import { igLoginReady } from "@/lib/net/igconnect";
+import { getProfile } from "@/lib/net/invoices";
 
 export const metadata = { title: "Integrations", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -83,6 +89,36 @@ async function testHook(fd) {
 
 const STATUS = { delivered: ["Delivered", "good"], pending: ["Retrying", "ok"], failed: ["Failed", "low"] };
 
+const KEY_COOKIE = "api_key_once";
+
+async function newApiKey(fd) {
+  "use server";
+  const me = await requireTeam("team", BACK);
+  if (me.role !== "owner" && me.role !== "admin") go("err", "Only owners and admins can create API keys.");
+  let key = null, err = "";
+  try { const r = await createKey(String(fd.get("name") || ""), me.email); key = r.key; await audit({ kind: "team", id: me.email }, "api_key.create", "api_key", r.id, {}); }
+  catch (e) { err = e instanceof Error ? e.message : "Couldn't create the key."; }
+  if (err) go("err", err);
+  cookies().set(KEY_COOKIE, key, { httpOnly: true, secure: true, sameSite: "strict", maxAge: 300, path: BACK });
+  redirect(flashUrl(BACK, "ok", "Key created. Copy it now: it is shown once.") + "#api");
+}
+
+async function revokeApiKey(fd) {
+  "use server";
+  const me = await requireTeam("team", BACK);
+  if (me.role !== "owner" && me.role !== "admin") go("err", "Only owners and admins can revoke API keys.");
+  await revokeKey(String(fd.get("id") || ""));
+  await audit({ kind: "team", id: me.email }, "api_key.revoke", "api_key", String(fd.get("id") || ""), {});
+  redirect(flashUrl(BACK, "ok", "Key revoked. Requests with it now fail.") + "#api");
+}
+
+async function hideKey() {
+  "use server";
+  await requireTeam("team", BACK);
+  cookies().delete({ name: KEY_COOKIE, path: BACK });
+  redirect(BACK + "#api");
+}
+
 export default async function Page({ searchParams }) {
   const me = await requireTeam("team");
   let hooks = [], log = [], dbErr = false;
@@ -104,6 +140,19 @@ export default async function Page({ searchParams }) {
   try { shown = JSON.parse(cookies().get(SECRET_COOKIE)?.value || "null"); } catch { shown = null; }
   const host = (u) => { try { return new URL(u).hostname; } catch { return u || "deleted webhook"; } };
 
+  const keys = await listKeys();
+  const onceKey = cookies().get(KEY_COOKIE)?.value || null;
+  const inv = await getProfile();
+  const CONN = [
+    ["Claude AI", "Smart search, brief reading, Discover", null, "/team/admin/ai"],
+    ["Email (Resend)", "Notifications, reminders, password resets", Boolean(env.RESEND_API_KEY), "RESEND_API_KEY, EMAIL_FROM"],
+    ["Instagram data (Meta)", "Follower lookups, public post likes and comments, #ad check", metaReady(env), "META_ACCESS_TOKEN, META_IG_USER_ID"],
+    ["Creator Instagram connect", "Real audience split and post views, with the creator's permission", igLoginReady(), "IG_APP_ID, IG_APP_SECRET"],
+    ["YouTube", "Channel checks in Discover, video views on live posts", youtubeReady(), "YOUTUBE_API_KEY"],
+    ["Payments (Razorpay)", "Card / UPI payment links that record themselves", razorpayReady(), "RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET"],
+    ["GST invoices", "Colatch's GSTIN and address on tax invoices", Boolean(inv?.gstin && inv?.address), "/team/admin/invoicing"],
+    ["File uploads", "Creator work samples", Boolean(env.BLOB_READ_WRITE_TOKEN), "BLOB_READ_WRITE_TOKEN"],
+  ];
   const on = hooks.filter((h) => h.active).length;
   const ds = { delivered: log.filter((d) => d.status === "delivered").length, pending: log.filter((d) => d.status === "pending").length, failed: log.filter((d) => d.status === "failed").length };
   const TONE = { delivered: "done", pending: "wait", failed: "mine" };
@@ -174,6 +223,27 @@ export default async function Page({ searchParams }) {
                 ))}
               </div>
             )}
+          </Section>
+
+          <Section id="connections" title="Connections" sub="What's switched on. Everything works without these; each one adds automation.">
+            <Card>
+              <ul className="tr-check">{CONN.map(([name, what, ok, how]) => (
+                <li key={name} className={ok ? "on" : ""}><span className={`pill ${ok ? "good" : ""}`}>{ok ? "✓" : "·"}</span>
+                  <span style={{ minWidth: 0 }}><b>{name}</b> · {what}<span className="hint" style={{ display: "block" }}>{ok === null ? <a className="link" href={how}>See status</a> : ok ? "Connected" : how.startsWith("/") ? <>Not set up: <a className="link" href={how}>add details</a></> : <>Not connected: add <code className="k">{how}</code> in Vercel</>}</span></span></li>
+              ))}</ul>
+            </Card>
+          </Section>
+
+          <Section id="api" title="API keys" sub={`Read-only API for creators, campaigns and deals: GET /api/v1/creators, /api/v1/campaigns, /api/v1/deals with "Authorization: Bearer <key>". ${RATE_PER_MINUTE} requests a minute per key. Contact details, UPI and PAN are never returned.`}>
+            <Card>
+              {onceKey && <div className="note info" style={{ marginBottom: 12 }}><b>Your new key (shown once):</b> <code className="k pf-break">{onceKey}</code><form action={hideKey} style={{ display: "inline", marginLeft: 8 }}><button className="btn sm">I've copied it</button></form></div>}
+              {keys.length > 0 && <ul className="tr-check" style={{ marginBottom: 12 }}>{keys.map((k) => (
+                <li key={k.id} className={k.revoked_at ? "" : "on"}><span className={`pill ${k.revoked_at ? "" : "good"}`}>{k.revoked_at ? "✕" : "✓"}</span>
+                  <span style={{ minWidth: 0, flex: 1 }}><b>{k.name}</b> <code className="k">{k.prefix}…</code><span className="hint" style={{ display: "block" }}>{k.revoked_at ? `Revoked ${dayTime(k.revoked_at)}` : `${k.uses} calls${k.last_used_at ? ` · last ${dayTime(k.last_used_at)}` : " · not used yet"}`} · by {k.created_by}</span></span>
+                  {!k.revoked_at && <form action={revokeApiKey}><input type="hidden" name="id" value={k.id} /><button className="btn sm">Revoke</button></form>}</li>
+              ))}</ul>}
+              <form action={newApiKey} className="row tr-fields"><input className="in tr-grow" name="name" required minLength={2} maxLength={80} placeholder="What it's for: Zapier, client dashboard…" aria-label="Key name" /><button className="btn plum sm">Create key</button></form>
+            </Card>
           </Section>
 
           <Section id="add" title="Add a webhook" sub={`We POST JSON to this address when the events you pick happen. Failed deliveries are retried for about a day (${MAX_ATTEMPTS} attempts).`}>

@@ -58,7 +58,7 @@ export interface IgProfile {
 
 async function graph<T>(path: string, env: Env, init?: RequestInit): Promise<T> {
   const sep = path.includes('?') ? '&' : '?';
-  const res = await fetch(`${GRAPH}${path}${sep}access_token=${encodeURIComponent(env.META_ACCESS_TOKEN)}`, init);
+  const res = await fetch(`${GRAPH}${path}${sep}access_token=${encodeURIComponent(env.META_ACCESS_TOKEN)}`, { signal: AbortSignal.timeout(10000), ...init });
   const json = (await res.json().catch(() => ({}))) as any;
   if (!res.ok || json.error) {
     const msg = json?.error?.message || `Instagram API error (${res.status})`;

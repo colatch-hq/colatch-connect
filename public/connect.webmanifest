@@ -1,0 +1,23 @@
+{
+  "name": "Colatch Connect",
+  "short_name": "Colatch",
+  "description": "Brand deals with Indian creators: briefs, shortlists, deals and payouts.",
+  "id": "/login",
+  "start_url": "/login?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FBF8F1",
+  "theme_color": "#2E2466",
+  "lang": "en-IN",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Creators", "url": "/team/creators", "icons": [{ "src": "/img/icon-192.png", "sizes": "192x192" }] },
+    { "name": "New brief", "url": "/brief", "icons": [{ "src": "/img/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

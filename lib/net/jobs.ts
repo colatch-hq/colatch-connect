@@ -17,7 +17,7 @@ import { logError } from './security';
 import { notify, teamInbox, type Template } from './notify';
 import { inr } from './creators';
 
-export const JOB_NAMES = ['auto_approve', 'reminders', 'usage_expiry', 'webhook_retries', 'webhook_catchup', 'discovery_purge'] as const;
+export const JOB_NAMES = ['auto_approve', 'reminders', 'usage_expiry', 'webhook_retries', 'webhook_catchup', 'discovery_purge', 'post_tracking', 'ig_refresh', 'housekeeping'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const JOB_LABEL: Record<JobName, string> = {
   auto_approve: 'Draft auto-approve',
@@ -26,6 +26,9 @@ export const JOB_LABEL: Record<JobName, string> = {
   webhook_retries: 'Webhook retries',
   webhook_catchup: 'Webhook catch-up for new briefs, deals, applications',
   discovery_purge: 'Discovery clean-up (30-day YouTube data, old candidates)',
+  post_tracking: 'Live post tracking (views, likes, comments, #ad check)',
+  ig_refresh: 'Creator Instagram connections (token refresh, audience sync)',
+  housekeeping: 'Clean-up of expired links, old logs and rate-limit counters',
 };
 
 import { purgeDiscovery } from './discovery';
@@ -238,6 +241,31 @@ export async function webhookCatchup(now = new Date()): Promise<string> {
   return `${await sweepCreated(now)} new deliveries`;
 }
 
+/**
+ * Keeps the free-tier database small: deletes rows that have no use after a while.
+ * Never touches money, deals, audit or anything a person may need to look back at.
+ */
+export const HOUSEKEEPING: Array<[string, string]> = [
+  ['rate-limit counters', "DELETE FROM api_calls WHERE minute < to_char(now() at time zone 'utc' - interval '2 days', 'YYYY-MM-DD\"T\"HH24:MI')"],
+  ['Instagram connect attempts', "DELETE FROM oauth_states WHERE created_at < now() - interval '1 hour'"],
+  ['login attempts', "DELETE FROM login_attempts WHERE at < now() - interval '30 days'"],
+  ['used or expired reset links', "DELETE FROM password_resets WHERE expires_at < now() - interval '7 days'"],
+  ['used or expired email links', "DELETE FROM email_verifications WHERE expires_at < now() - interval '7 days'"],
+  ['AI search cache', "DELETE FROM ai_search_cache WHERE at < now() - interval '30 days'"],
+  ['search log', "DELETE FROM search_log WHERE at < now() - interval '180 days'"],
+  ['error log', "DELETE FROM app_errors WHERE at < now() - interval '90 days'"],
+  ['delivered webhooks', "DELETE FROM webhook_deliveries WHERE status = 'delivered' AND delivered_at < now() - interval '90 days'"],
+];
+
+export async function housekeeping(): Promise<string> {
+  const out: string[] = [];
+  for (const [label, q] of HOUSEKEEPING) {
+    try { const r = await env.DB.prepare(q).run(); if (r.meta?.changes) out.push(`${r.meta.changes} ${label}`); }
+    catch (e) { await logError('cron/housekeeping', e, { label }); out.push(`${label}: failed`); }
+  }
+  return out.length ? `Removed ${out.join(', ')}` : 'Nothing to remove';
+}
+
 /** Everything, in order. Never throws; each job's outcome is in the result and in cron_runs. */
 export async function runAll(now = new Date(), scope: Scope = {}): Promise<JobResult[]> {
   const out: JobResult[] = [];
@@ -247,5 +275,8 @@ export async function runAll(now = new Date(), scope: Scope = {}): Promise<JobRe
   out.push(await runJob('webhook_catchup', () => webhookCatchup(now)));
   out.push(await runJob('webhook_retries', () => webhookRetries(now)));
   out.push(await runJob('discovery_purge', () => purgeDiscovery()));
+  out.push(await runJob('post_tracking', async () => (await import('./posttrack')).trackLive()));
+  out.push(await runJob('ig_refresh', async () => (await import('./igconnect')).refreshLinks()));
+  out.push(await runJob('housekeeping', () => housekeeping()));
   return out;
 }

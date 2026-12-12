@@ -13,6 +13,7 @@ import { uploadsReady, uploadCreatorImage, deleteBlob, UPLOAD_MAX_FILES } from "
 import { audit, logError } from "@/lib/net/security";
 import { safeUrl } from "@/lib/net/guard";
 import { inrShort } from "@/lib/net/dashboard";
+import { igLoginReady, linkFor, disconnect as igDisconnect, syncCreator } from "@/lib/net/igconnect";
 import { PageHeader, Grid, SummaryRail, Avatar } from "@/components/ui";
 
 export const metadata = { title: "Your profile", robots: { index: false } };
@@ -34,6 +35,19 @@ async function savePayout(fd) {
   if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) redirect(back("bad", "That GSTIN looks wrong. It has 15 characters, like 07ABCDE1234F1Z5."));
   await env.DB.prepare("UPDATE creators SET upi_id=?, pan_name=?, pan_last4=?, gstin=? WHERE id=?").bind(upi, str(fd.get("pan_name")), pan4, gstin, me.creator.id).run();
   redirect(back("good", "Payout details saved."));
+}
+
+async function igAction(fd) {
+  "use server";
+  const me = await currentCreator();
+  if (!me || me.claimPending) redirect("/creator/login?next=/creator/profile");
+  const a = String(fd.get("action") || "");
+  let msg = "", bad = false;
+  try {
+    if (a === "disconnect") { await igDisconnect(me.creator.id); await audit({ kind: "creator", id: me.creator.id }, "instagram.disconnect", "creator", me.creator.id, {}); msg = "Instagram disconnected. Colatch no longer reads your account."; }
+    else if (a === "sync") { const r = await syncCreator(me.creator.id); bad = r.startsWith("error"); msg = bad ? `Couldn't refresh: ${r.slice(7)}` : "Refreshed from Instagram."; }
+  } catch (e) { await logError("creator/ig", e); bad = true; msg = "Something went wrong. Try again."; }
+  redirect(`/creator/profile?msg=${encodeURIComponent(msg)}&tone=${bad ? "bad" : "good"}#instagram`);
 }
 
 async function verifyBio() {
@@ -196,6 +210,8 @@ export default async function Page({ searchParams }) {
   const aud = audienceFormValues(c.audience);
   const hasAudience = !!readAudience(c.audience);
   const platforms = await creatorPlatforms(env, c.id);
+  const ig = await linkFor(c.id);
+  const igOn = igLoginReady();
   const pfEdit = platforms.find((p) => p.platform === searchParams?.pf) || null;
   const pfDefault = pfEdit?.platform || PLATFORMS.find((p) => !platforms.some((x) => x.platform === p.id))?.id || PLATFORMS[0].id;
   const kitTags = [...String(c.skills || "").split(","), ...String(c.niche || "").split(",")].map((x) => x.trim()).filter(Boolean).map((x) => x.charAt(0).toUpperCase() + x.slice(1));
@@ -241,6 +257,16 @@ export default async function Page({ searchParams }) {
           ]} total={{ label: "Profile complete", value: `${done}%` }}>
             <p className="hint" style={{ margin: 0 }}>{gaps.length ? <>Missing: {gaps.slice(0, 3).join(", ")}. Saved values show here and on your media kit.</> : "Everything brands look for is filled in."}</p>
           </SummaryRail>
+          <section id="instagram" className="panel pad" aria-labelledby="ig-h">
+            <h2 id="ig-h" style={{ fontSize: 17, margin: "0 0 6px" }}>{ig ? `Instagram connected${ig.username ? ` · @${ig.username}` : ""}` : "Connect your Instagram"}</h2>
+            {ig ? <>
+              <p className="hint" style={{ margin: "0 0 10px" }}>Followers, your audience split and views on Colatch posts come straight from Instagram{ig.refreshed_at ? ` · last refreshed ${String(ig.refreshed_at).slice(0, 10)}` : ""}.{ig.last_error ? ` Last problem: ${ig.last_error}` : ""}</p>
+              <form action={igAction} className="row" style={{ gap: 8 }}><button className="btn sm" name="action" value="sync">Refresh now</button><button className="btn sm" name="action" value="disconnect">Disconnect</button></form>
+            </> : <>
+              <p className="hint" style={{ margin: "0 0 10px" }}>One tap, with Instagram's own login. Brands trust numbers that come from Instagram, and you never fill in your audience by hand again. Colatch only reads your profile and insights; it can't post or message.</p>
+              {igOn ? <a className="btn plum sm" href="/api/net/ig/connect">Connect Instagram</a> : <p className="hint" style={{ margin: 0 }}><b>Coming soon.</b> Colatch is switching this on.</p>}
+            </>}
+          </section>
           <p className="hint" style={{ margin: 0 }}>Put <a className="link" href={`/m/${c.handle}`} target="_blank">{origin}/m/{c.handle}</a> in your Instagram bio so brands can book you through Colatch.</p>
         </>}>
           <div className="stack cr-forms">

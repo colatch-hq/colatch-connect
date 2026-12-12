@@ -23,7 +23,9 @@ export default async function Page() {
   const links = [
     ["/team/members", "Team members", `${members} active ${members === 1 ? "login" : "logins"}`],
     ["/team/admin/ai", "Claude AI", "The AI key for creator search and briefs (owners and admins)"],
-    ["/team/integrations", "Integrations", "Email, Instagram and webhooks"],
+    ["/team/integrations", "Integrations", "Connections, API keys and webhooks"],
+    ["/team/admin/invoicing", "Invoicing", "Colatch's GSTIN, address and UPI on tax invoices"],
+    ["/team/invoices", "Invoices", "Every GST tax invoice issued"],
     ["/team/notifications", "Notifications", "Every email the platform sent"],
     ["/team/audit", "Audit log", "Every decision, who made it and when"],
     ["/team/system", "System health", "Scheduled jobs, database and outbox"],
