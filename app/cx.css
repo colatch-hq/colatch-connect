@@ -474,3 +474,25 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .cx .cx-door__sub{margin:0 0 8px;color:var(--ink-4);font-size:13px;flex:1}
 .cx-door__acts{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:760px){.cx-door{place-items:start}.cx-door__grid{grid-template-columns:minmax(0,1fr)}}
+
+/* ------------------------------------------------------------------ public frame (logged-out pages) */
+.cx-pub{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.cx-pubin{max-width:1180px;margin:0 auto;width:100%;padding:0 24px;display:flex;align-items:center;gap:16px}
+.cx-pubtop{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--line)}
+.cx-pubtop .cx-pubin{height:56px}
+.cx-pubtop .cx-brand{padding:0}
+.cx-pubnav{display:flex;gap:4px;margin-left:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.cx-pubnav a{padding:7px 10px;border-radius:8px;color:var(--ink-3);font-weight:500;font-size:13px;white-space:nowrap}
+.cx-pubnav a:hover{background:var(--hover);color:var(--ink)}
+.cx-pubnav a[aria-current="page"]{color:var(--ink);background:var(--active)}
+.cx-pubmain{max-width:1180px;margin:0 auto;flex:1}
+.cx-pubnarrow{max-width:760px}
+.cx-pubfoot{border-top:1px solid var(--line);background:var(--paper);color:var(--ink-4);font-size:12px}
+.cx-pubfoot .cx-pubin{justify-content:space-between;flex-wrap:wrap;padding-top:16px;padding-bottom:16px}
+.cx-pubfoot a{color:var(--ink-3)}
+.cx-pubfoot a:hover{color:var(--ink)}
+@media (max-width:760px){
+  .cx-pubin{padding:0 12px;gap:8px}
+  .cx-pubnav a:not([href="/login"]){display:none}
+  .cx-pubcta{padding:0 10px}
+}

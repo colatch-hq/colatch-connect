@@ -1,4 +1,5 @@
 import AppShell from "../../../components/cx/AppShell";
+import PublicFrame from "../../../components/cx/PublicFrame";
 // Header + footer for the creator- and brand-facing pages.
 // Signed-in creators get a 4-item tab bar on phones (Home, Deals, Earnings, Profile); every other
 // destination (Score, Pitch, Settings, Log out) stays in the header on desktop and in the footer menu on phones.
@@ -43,6 +44,10 @@ export default function PublicShell({ mode = "creator", creatorName = null, bran
         {narrow ? <div className="cx-narrow cx-stack">{children}</div> : children}
       </AppShell>
     );
+  }
+  // Logged-out visitors get the v29 light public frame (components/cx/PublicFrame.jsx), same look as the workspace.
+  if (!creatorName && !brandName) {
+    return <PublicFrame mode={isClient ? "client" : "creator"} path={path} hero={hero} narrow={narrow}>{children}</PublicFrame>;
   }
   const on = (p, exact = false) => (exact ? path === p : path.startsWith(p)) ? "on" : "";
   const creatorLinks = [
