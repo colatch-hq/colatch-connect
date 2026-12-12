@@ -1,6 +1,9 @@
 // Shows ?ok= / ?err= messages that Server Actions pass back through redirect().
 export function flashUrl(path, key, msg) {
-  return `${path}${path.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(msg)}`;
+  // Keep any #anchor at the end, after the message (a "?ok=…" after "#" would never reach the page).
+  const i = path.indexOf("#");
+  const base = i >= 0 ? path.slice(0, i) : path, hash = i >= 0 ? path.slice(i) : "";
+  return `${base}${base.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(msg)}${hash}`;
 }
 export default function Flash({ sp }) {
   if (!sp) return null;
