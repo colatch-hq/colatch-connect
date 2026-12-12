@@ -21,6 +21,7 @@ import { APP_STATUS_OPTIONS, appStatusLabel, plural, day } from "@/components/te
 import { inrShort } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, StatusRail, DataTable, Grid, Section, Card, AsideCard, Pill, Tags, Split } from "@/components/ui";
 import { profileUrl } from "@/lib/net/discovery";
+import { shopAction } from "./shop";
 
 export const metadata = { title: "Campaign", robots: { index: false, follow: false } };
 
@@ -320,6 +321,15 @@ export default async function Page({ params, searchParams }) {
         <AsideCard eyebrow={ai.engine === "ai" ? "AI read this brief" : "Read by keyword rules"} title="Who can see it">
           <div>{chips.length ? <Tags items={chips} max={10} /> : <span className="hint">No hard requirements, so every creator can see it.</span>}</div>
           {ai.questions?.length ? <><div className="lbl">Clarify with the client</div><ul className="tr-qs">{ai.questions.map((q, i) => <li key={i}>{q}</li>)}</ul></> : null}
+        </AsideCard>
+        <AsideCard id="shop" eyebrow="Sales tracking" title={k.shop_secret ? "Shopify <b>connected</b>" : "Shopify orders"}>
+          <p className="small">Every order that uses a creator's code adds to that creator's orders and sales on their deal. In Shopify: Settings › Notifications › Webhooks › Create webhook, event <b>Order creation</b>, format JSON, URL below. Then paste the signing secret Shopify shows.</p>
+          <div className="tr-copy"><code className="k">{origin}/api/net/shop/{k.id}</code><CopyButton url={`${origin}/api/net/shop/${k.id}`} label="Copy" /></div>
+          {k.shop_secret ? <form action={shopAction} style={{ marginTop: 8 }}><input type="hidden" name="id" value={k.id} /><input type="hidden" name="action" value="clear" /><span className="hint">{k.shop_domain || "Store"} · </span><button className="btn sm">Remove</button></form>
+            : <form action={shopAction} className="stack" style={{ marginTop: 8 }}><input type="hidden" name="id" value={k.id} />
+              <input className="in" name="domain" placeholder="brand.myshopify.com (optional)" aria-label="Store address" />
+              <input className="in" name="secret" required minLength={16} placeholder="Webhook signing secret" aria-label="Webhook signing secret" autoComplete="off" />
+              <button className="btn sm">Save</button></form>}
         </AsideCard>
         {k.raw_brief && <AsideCard eyebrow={`Original brief${k.source === "client" ? " from client" : ""}`} title={k.client_company || k.brand || "As it came"}>
           <p className="tr-raw">{k.raw_brief}</p>

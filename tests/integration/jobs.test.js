@@ -50,7 +50,7 @@ test("cron: overdue draft is auto-approved once through the state machine, and e
   const scope = { dealIds: [x.dealId] };
 
   const first = await runAll(new Date(), scope);
-  assert.deepEqual(first.map((r) => r.job), ["auto_approve", "reminders", "usage_expiry", "webhook_catchup", "webhook_retries", "discovery_purge"]);
+  assert.deepEqual(first.map((r) => r.job), ["auto_approve", "reminders", "usage_expiry", "webhook_catchup", "webhook_retries", "discovery_purge", "post_tracking", "ig_refresh"]);
   assert.ok(first.every((r) => r.ok), JSON.stringify(first));
   assert.match(first[0].result, /^1 of 1 overdue/);
   const second = await runAll(new Date(), scope);

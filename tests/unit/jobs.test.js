@@ -78,5 +78,5 @@ test("reminder templates render with no undefined", () => {
 test("defaults and job list", () => {
   delete process.env.REMINDER_UNPAID_DAYS;
   assert.equal(reminderCfg().unpaidDays, 3);
-  assert.deepEqual([...JOB_NAMES], ["auto_approve", "reminders", "usage_expiry", "webhook_retries", "webhook_catchup", "discovery_purge"]);
+  assert.deepEqual([...JOB_NAMES], ["auto_approve", "reminders", "usage_expiry", "webhook_retries", "webhook_catchup", "discovery_purge", "post_tracking", "ig_refresh"]);
 });

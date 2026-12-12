@@ -545,3 +545,36 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .cx-pick{display:inline-grid;place-items:center;width:44px;height:44px;cursor:pointer}
 .cx-pick input{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
 @media (max-width:640px){.cx-bulk{top:56px}}
+
+/* Printable documents: tax invoice, contract, signing record */
+.doc-wrap{max-width:860px;margin:0 auto;padding:24px 16px 64px}
+.doc-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.doc-page{background:#fff;color:#1d1626;border:1px solid rgba(46,36,102,.14);border-radius:14px;padding:clamp(20px,4vw,44px);box-shadow:0 12px 32px -18px rgba(46,36,102,.25);font-size:14px;line-height:1.55}
+.doc-page h1{font-size:22px;letter-spacing:-.01em;margin:0}
+.doc-page h2{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#8C5E18;margin:0 0 6px;font-weight:600}
+.doc-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;border-bottom:2px solid #2E2466;padding-bottom:16px;margin-bottom:18px}
+.doc-head .doc-mark{font-weight:700;color:#2E2466;font-size:18px;letter-spacing:.02em}
+.doc-meta{display:grid;grid-template-columns:auto auto;gap:2px 14px;font-size:13px}
+.doc-meta dt{color:#6A6675}.doc-meta dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.doc-parties{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;margin-bottom:18px}
+.doc-parties p{margin:0;white-space:pre-line}
+.doc-tablewrap{overflow-x:auto}
+.doc-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.doc-table th{text-align:left;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#6A6675;border-bottom:1px solid rgba(20,18,32,.15);padding:8px 6px}
+.doc-table td{border-bottom:1px solid rgba(20,18,32,.07);padding:9px 6px;vertical-align:top}
+.doc-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.doc-table tfoot td{font-weight:600}
+.doc-table tr.doc-total td{border-top:2px solid #2E2466;font-size:15px}
+.doc-words{margin:12px 0 0;font-size:13px}
+.doc-foot{margin-top:22px;padding-top:14px;border-top:1px solid rgba(20,18,32,.1);font-size:12.5px;color:#5A5664}
+.doc-body{white-space:pre-wrap;font-family:Georgia,"Times New Roman",serif;font-size:15px;line-height:1.65}
+.doc-sigs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:22px}
+.doc-sig{border:1px solid rgba(20,18,32,.12);border-radius:10px;padding:12px;font-size:13px}
+.doc-sig b{display:block;font-family:Georgia,serif;font-size:18px;font-style:italic;color:#2E2466}
+.doc-stamp{display:inline-block;border:1.5px solid #8C5E18;color:#8C5E18;border-radius:6px;padding:2px 8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+.doc-stamp.void{border-color:#a33;color:#a33}
+@media print{
+  body:has(.doc-page) *{visibility:hidden}
+  body:has(.doc-page) .doc-page,body:has(.doc-page) .doc-page *{visibility:visible}
+  body:has(.doc-page) .doc-page{position:absolute;inset:0 0 auto 0;border:0;box-shadow:none;border-radius:0;padding:0}
+}

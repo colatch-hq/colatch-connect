@@ -24,6 +24,7 @@ import { listShipments, addShipment, moveShipment, nextStatuses, creatorAddress,
 import { saveUsage, syncUsageStart, prefillFromText, toDate, USAGE_CHANNELS, MAX_USAGE_MONTHS, UsageError } from "@/lib/net/usage";
 import { audit } from "@/lib/net/security";
 import { REASONS } from "@/lib/net/disputes";
+import { ContractPanel, InvoicePanel, AdsPanel, TrackingPanel } from "@/components/deal/DealParity";
 
 export const metadata = { title: "Deal", robots: { index: false, follow: false } };
 
@@ -369,6 +370,7 @@ export default async function Page({ params, searchParams }) {
         </Section>}
 
         {progress && d.live_at && <Section id="results" title="Results" sub="Real numbers from the live post. They drive CPV and the brand's report.">
+          <TrackingPanel d={d} canEdit={progress} />
           <Card><form action={act}>
             {hidden("results")}
             <div className="form-grid">
@@ -383,6 +385,10 @@ export default async function Page({ params, searchParams }) {
             <button className="btn plum" style={{ marginTop: 14 }}>Save results</button>
           </form></Card>
         </Section>}
+
+        <ContractPanel d={d} origin={origin} canEdit={progress} me={me} />
+
+        <InvoicePanel d={d} k={k} q={q} origin={origin} canMoney={money} />
 
         <Section id="usage" title="Usage rights" sub="Where and for how long the brand may use the content.">
           <Card className="dr-panel">
@@ -399,6 +405,8 @@ export default async function Page({ params, searchParams }) {
             </form> : !d.usage_channels && <p className="hint" style={{ margin: 0 }}>{k?.usage_rights ? `Campaign terms: ${k.usage_rights}` : "No usage rights set yet."}</p>}
           </Card>
         </Section>
+
+        <AdsPanel d={d} canEdit={progress} />
 
         <Section id="shipments" title="Gifting and product shipments" sub={shipments.length ? `${shipments.length} ${shipments.length === 1 ? "shipment" : "shipments"} on this deal` : "Products the creator needs for the content."}>
           <Card className="dr-panel">
