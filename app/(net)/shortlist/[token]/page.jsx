@@ -25,6 +25,7 @@ import { inrShort } from "@/lib/net/dashboard";
 import { inrFull, day } from "@/components/team/labels";
 import { PageHeader, KpiStrip, StatusRail, Grid, Section, Card, AsideCard, FilterBar, FilterChips, DataTable, Cell, EmptyState, Pill, Tags, Avatar } from "@/components/ui";
 import { Facts, MiniStats } from "@/components/brand/Facts";
+import { profileUrl } from "@/lib/net/discovery";
 
 // Checked here as well as in the page: metadata runs before the page streams, so a bad link gets a real 404 status.
 export async function generateMetadata({ params }) {
@@ -349,7 +350,7 @@ export default async function Page({ params, searchParams }) {
           <Avatar name={r.name || r.handle} initials={initials(r.name || r.handle)} src={pic || undefined} size={52} />
           <div className="v2b-cc__who">
             <h3 id={`cc-${r.id}`}>{r.name || r.handle}{r.verified ? <span className="v2b-tick" title="Instagram-verified"> ✓</span> : ""}</h3>
-            <p><a className="link" href={`https://instagram.com/${encodeURIComponent(String(r.handle || "").replace(/[^a-z0-9._]/gi, ""))}`} {...EXT}>@{r.handle}</a>{r.ccity || r.city ? ` · ${r.ccity || r.city}` : ""}</p>
+            <p><a className="link" href={profileUrl(String(r.handle || "").replace(/[^a-z0-9._:-]/gi, ""))} {...EXT}>@{r.handle}</a>{r.ccity || r.city ? ` · ${r.ccity || r.city}` : ""}</p>
           </div>
           <div className="v2b-cc__state">
             {st === "booked" ? <Pill tone="done">Booked</Pill> : st === "approved" ? <Pill tone="done">Approved</Pill> : st === "passed" ? <Pill tone="off">Declined</Pill> : <Pill tone="mine">Waiting for you</Pill>}

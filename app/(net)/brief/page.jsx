@@ -144,7 +144,7 @@ async function loadDone(token) {
   const pool = (await rankCreators(env, {
     talent_types: k.talent_types, niche: k.niche, city: k.city, languages: k.languages,
     gender: k.gender, min_followers: k.min_followers, max_followers: k.max_followers,
-  }, 500)).length;
+  }, 500)).filter((x) => x?.c?.source !== "discovery" || Number(x?.c?.owner_verified) === 1).length; // unverified discovered creators aren't "our network"
   const tier = tierFor(needs.min_followers ?? needs.max_followers ?? 50000) || "Micro";
   const [lo, hi] = RATE_GUIDE[tier];
   const n = needs.creators_needed || 1;
@@ -191,7 +191,7 @@ export default async function Page({ searchParams }) {
   const has = (k, x) => (v[k] ?? "").split(", ").includes(x);
   const origin = `https://${headers().get("host")}`;
   // Read-only, for the form view: the network a brief is matched against. A failure only hides the strip.
-  const net = done ? null : await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT LOWER(city)) cities, COUNT(*) FILTER (WHERE owner_verified=1) owned FROM creators WHERE status <> 'blacklisted'").first().catch(() => null);
+  const net = done ? null : await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT LOWER(city)) cities, COUNT(*) FILTER (WHERE owner_verified=1) owned FROM creators WHERE status <> 'blacklisted' AND (source <> 'discovery' OR owner_verified = 1)").first().catch(() => null);
 
   const hero = (
     <PageHeader variant="hero" eyebrow="For brands"

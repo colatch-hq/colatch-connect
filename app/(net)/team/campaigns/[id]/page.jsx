@@ -19,6 +19,7 @@ import { audit, logError } from "@/lib/net/security";
 import { APP_STATUS_OPTIONS, appStatusLabel, plural, day } from "@/components/team/labels";
 import { inrShort } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, StatusRail, DataTable, Grid, Section, Card, AsideCard, Pill, Tags, Split } from "@/components/ui";
+import { profileUrl } from "@/lib/net/discovery";
 
 export const metadata = { title: "Campaign", robots: { index: false, follow: false } };
 
@@ -188,7 +189,7 @@ export default async function Page({ params, searchParams }) {
   const editOpen = k.status !== "open" || Boolean(searchParams?.new);
   const who = (a) => (
     <>
-      <a className="who" href={a.creator_id ? `/team/creators/${a.creator_id}` : `https://instagram.com/${a.handle}`}><div className="ava">{a.profile_pic ? <img src={a.profile_pic} alt="" /> : initials(a.name || a.handle)}</div><div><b>{a.name || a.handle}{a.verified ? " ✓" : ""}{a.creator_id && tiers.get(a.creator_id) && tiers.get(a.creator_id) !== "Rising" ? <span className="pill good" style={{ marginLeft: 6 }}>{tiers.get(a.creator_id)}</span> : null}</b><span>@{a.handle}{a.ccity || a.city ? ` · ${a.ccity || a.city}` : ""}</span></div></a>
+      <a className="who" href={a.creator_id ? `/team/creators/${a.creator_id}` : profileUrl(String(a.handle || ""))}><div className="ava">{a.profile_pic ? <img src={a.profile_pic} alt="" /> : initials(a.name || a.handle)}</div><div><b>{a.name || a.handle}{a.verified ? " ✓" : ""}{a.creator_id && tiers.get(a.creator_id) && tiers.get(a.creator_id) !== "Rising" ? <span className="pill good" style={{ marginLeft: 6 }}>{tiers.get(a.creator_id)}</span> : null}</b><span>@{a.handle}{a.ccity || a.city ? ` · ${a.ccity || a.city}` : ""}</span></div></a>
     </>
   );
   const appCols = [

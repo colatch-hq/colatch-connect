@@ -212,7 +212,7 @@ export function classifyError(status: number, body: any): ClaudeError {
 }
 
 type CallOpts = {
-  feature: string; system: string; user: string;
+  feature: string; system: string; user?: string;
   maxTokens?: number; timeoutMs?: number; key?: string; model?: string; log?: boolean;
   /** JSON Schema for the answer. Uses Anthropic structured outputs; falls back to a plain call if the API refuses it. */
   schema?: Record<string, any>;
@@ -220,18 +220,25 @@ type CallOpts = {
   actor?: string | null;
   /** Skip the daily cap (only the admin key test uses this). */
   noCap?: boolean;
+  /** Server tools, e.g. Anthropic web search. */
+  tools?: any[];
+  /** Full conversation instead of a single `user` message (used to continue a paused web search). */
+  messages?: any[];
+  /** Return the whole Messages API response instead of just the text. */
+  raw?: boolean;
 };
 
 function body(model: string, o: CallOpts, structured: boolean) {
-  const b: any = { model, max_tokens: o.maxTokens ?? 800, system: o.system, messages: [{ role: 'user', content: o.user }] };
+  const b: any = { model, max_tokens: o.maxTokens ?? 800, system: o.system, messages: o.messages || [{ role: 'user', content: o.user }] };
+  if (o.tools?.length) b.tools = o.tools;
   if (structured && o.schema) b.output_config = { format: { type: 'json_schema', schema: o.schema } };
   // Haiku 5.5 thinks by default; short extraction jobs don't need it and shouldn't wait for it.
   if (structured && model.startsWith('claude-haiku')) b.thinking = { type: 'disabled' };
   return b;
 }
 
-/** One Messages API call inside one deadline. Returns the text of the reply. */
-export async function callClaude(opts: CallOpts): Promise<string> {
+/** One Messages API call inside one deadline. Returns the text of the reply (or the whole response with `raw`). */
+export async function callClaude(opts: CallOpts): Promise<any> {
   const cfg = opts.key ? { key: opts.key, model: opts.model || DEFAULT_MODEL } : await claudeConfig();
   if (!cfg) throw new ClaudeError('No Claude key is set.', 0, false, 'auth');
   const model = opts.model || cfg.model;
@@ -279,7 +286,7 @@ export async function callClaude(opts: CallOpts): Promise<string> {
       const cut = data.stop_reason === 'max_tokens';
       if (log) await logUsage({ feature: opts.feature, model, ok: !cut, ms: Date.now() - t0, inTok: data.usage?.input_tokens, outTok: data.usage?.output_tokens, error: cut ? 'max_tokens' : null, actor: opts.actor, requestId });
       if (cut && opts.schema) throw new ClaudeError('Claude ran out of room before finishing its answer.', 200, false, 'bad_output');
-      return text;
+      return opts.raw ? data : text;
     } catch (e: any) {
       if (e instanceof ClaudeError) throw e;
       const timeout = e?.name === 'AbortError';

@@ -12,6 +12,7 @@ export const TEAM_NAV = [
   { key: "issues", label: "Issues", icon: "issues", href: "/team/disputes", count: "issues", also: ["disputes", "reports"] },
   { group: "Marketplace", items: [
     { key: "creators", label: "Creators", icon: "creators", href: "/team/creators", count: "creators", also: ["finder", "celebrities", "audience"] },
+    { key: "discovery", label: "Discovery agent", icon: "spark", href: "/team/discovery" },
     { key: "brands", label: "Brands", icon: "brands", href: "/team/brands", count: "brands" },
     { key: "agencies", label: "Agencies", icon: "agency", href: "/team/f/agencies" },
     { key: "campaigns", label: "Campaigns", icon: "campaigns", href: "/team/campaigns", count: "campaigns", also: ["shortlist-desk"] },

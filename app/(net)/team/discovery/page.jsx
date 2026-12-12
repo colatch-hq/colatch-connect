@@ -1,0 +1,214 @@
+// Team › Discovery agent. Type a brief, the agent searches the public web with Claude, confirms handles through the
+// official Instagram and YouTube APIs, and queues candidates here. Nothing reaches Creators until someone approves it.
+// All logic lives in lib/net/discovery.ts.
+import { redirect } from "next/navigation";
+import TeamShell from "../../_ui/TeamShell";
+import Flash, { flashUrl } from "../../_ui/flash";
+import { requireTeam } from "../_guard";
+import { audit } from "@/lib/net/security";
+import { env } from "@/lib/net/env";
+import { claudeConfig } from "@/lib/net/aikey";
+import { metaReady } from "@/lib/net/meta";
+import { compact } from "@/lib/net/creators";
+import {
+  runDiscovery, approveCandidate, rejectCandidate, removeAndBlock, discoveryOff, setDiscoveryOff, youtubeReady,
+  DISCOVERY_CAPS, BLOCKED_DOMAINS, profileUrl, creatorHandle,
+} from "@/lib/net/discovery";
+import { PageHead, Card, Pill, Kpis, Empty } from "@/components/cx/parts";
+
+export const metadata = { title: "Discovery agent", robots: { index: false, follow: false } };
+export const dynamic = "force-dynamic";
+// A run reads the web and confirms each candidate, which takes up to about 90 seconds.
+export const maxDuration = 150;
+const BACK = "/team/discovery";
+
+async function run(fd) {
+  "use server";
+  const me = await requireTeam("team", BACK);
+  const brief = String(fd.get("brief") ?? "");
+  let msg, tone = "ok";
+  try {
+    const r = await runDiscovery(brief, me.id);
+    const sk = Object.entries(r.skipped).map(([k, n]) => `${n} ${k === "in_database" ? "already in Creators" : k === "already_queued" ? "already in the queue" : "asked to be removed"}`).join(", ");
+    msg = r.added ? `Found ${r.found}, added ${r.added} to the review queue${sk ? ` (skipped ${sk})` : ""}. ${r.searches} web searches.` : (r.note || `No new creators${sk ? ` (skipped ${sk})` : ""}.`);
+    if (!r.added) tone = "err";
+    await audit({ kind: "team", id: me.id }, "discovery.run", "discovery_run", r.runId, { brief: brief.slice(0, 120), found: r.found, added: r.added });
+  } catch (e) { msg = e?.message || "The search failed."; tone = "err"; }
+  redirect(flashUrl(BACK, tone, msg));
+}
+
+async function approve(fd) {
+  "use server";
+  const me = await requireTeam("shortlist", BACK);
+  const id = String(fd.get("id") ?? "");
+  try {
+    const cid = await approveCandidate(id, me.id, { name: fd.get("name"), city: fd.get("city"), niche: fd.get("niche"), language: fd.get("language") });
+    await audit({ kind: "team", id: me.id }, "discovery.approve", "creator", cid, { candidate: id });
+  } catch (e) { redirect(flashUrl(BACK, "err", e?.message || "Could not add.")); }
+  redirect(flashUrl(BACK, "ok", "Added to Creators as Public data · not verified."));
+}
+
+async function reject(fd) {
+  "use server";
+  const me = await requireTeam("shortlist", BACK);
+  const id = String(fd.get("id") ?? "");
+  await rejectCandidate(id, me.id);
+  await audit({ kind: "team", id: me.id }, "discovery.reject", "candidate", id, {});
+  redirect(flashUrl(BACK, "ok", "Rejected. The agent won't suggest this handle again."));
+}
+
+async function handleRemoval(fd) {
+  "use server";
+  const me = await requireTeam("team", BACK);
+  const id = String(fd.get("id") ?? "");
+  const r = await env.DB.prepare("SELECT * FROM creator_removal_requests WHERE id=? AND status='open'").bind(id).first();
+  if (!r) redirect(flashUrl(BACK, "err", "That request was already handled."));
+  let done;
+  try { done = await removeAndBlock(r.platform || "instagram", r.handle, "creator request"); }
+  catch (e) { redirect(flashUrl(BACK, "err", e?.message || "Could not remove.")); }
+  await env.DB.prepare("UPDATE creator_removal_requests SET status='done', handled_by=?, handled_at=now(), contact=NULL, note=NULL WHERE id=?").bind(me.id, id).run();
+  await audit({ kind: "team", id: me.id }, "discovery.removal", "removal_request", id, {});
+  redirect(flashUrl(BACK, "ok", done));
+}
+
+async function toggle(fd) {
+  "use server";
+  const me = await requireTeam("team", BACK);
+  const off = fd.get("off") === "1";
+  await setDiscoveryOff(off);
+  await audit({ kind: "team", id: me.id }, off ? "discovery.off" : "discovery.on", "setting", "discovery_off", {});
+  redirect(flashUrl(BACK, "ok", off ? "Discovery agent switched off." : "Discovery agent switched on."));
+}
+
+const when = (t) => (t ? new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const parse = (v) => (typeof v === "string" ? (() => { try { return JSON.parse(v); } catch { return null; } })() : v);
+const CONFIRM = {
+  confirmed: ["done", "Confirmed by API"],
+  not_found: ["out", "Not found by API"],
+  not_checked: ["soft", "Not checked"],
+  error: ["gold", "Check failed"],
+};
+
+export default async function Page({ searchParams }) {
+  const me = await requireTeam("view");
+  const canRun = me.role === "owner" || me.role === "admin";
+  const [cfg, off, pending, runs, removals, today] = await Promise.all([
+    claudeConfig().catch(() => null),
+    discoveryOff(),
+    env.DB.prepare("SELECT * FROM creator_candidates WHERE review='pending' ORDER BY (confirm_status='confirmed') DESC, created_at DESC LIMIT 100").all().then((r) => r.results ?? []).catch(() => []),
+    env.DB.prepare("SELECT * FROM discovery_runs ORDER BY started_at DESC LIMIT 8").all().then((r) => r.results ?? []).catch(() => []),
+    env.DB.prepare("SELECT * FROM creator_removal_requests WHERE status='open' ORDER BY at ASC LIMIT 50").all().then((r) => r.results ?? []).catch(() => []),
+    env.DB.prepare("SELECT COUNT(*) n, COALESCE(SUM(added),0) added FROM discovery_runs WHERE started_at >= date_trunc('day', now())").first().catch(() => null),
+  ]);
+  const approvedTotal = await env.DB.prepare("SELECT COUNT(*) n FROM creators WHERE source='discovery'").first().catch(() => null);
+  const ig = metaReady(env), yt = youtubeReady();
+  return (
+    <TeamShell active="discovery" email={me.email} role={me.role}>
+      <PageHead eyebrow="Marketplace · Discovery agent" title="Find <b>real creators</b>."
+        sub="Describe who you need. The agent searches the public web with Claude, checks each handle through Instagram's and YouTube's official APIs, and puts them here for you to approve. Nothing is added to Creators until a person clicks Approve." />
+      <Flash sp={searchParams} />
+      <Kpis label="Discovery at a glance" items={[
+        { label: "Waiting for review", value: pending.length, foot: "candidates", feat: pending.length > 0 },
+        { label: "Searches today", value: `${Number(today?.n || 0)} / ${DISCOVERY_CAPS.team}`, foot: `${DISCOVERY_CAPS.perPerson} per person` },
+        { label: "Added from discovery", value: Number(approvedTotal?.n || 0), foot: "creators, all time" },
+        { label: "Removal requests", value: removals.length, foot: removals.length ? "open: handle within 7 days" : "none open" },
+      ]} />
+      <div className="cx-grid">
+        <div className="cx-stack">
+          <Card title="New search">
+            {!cfg && <p className="note bad">Add the Claude key in <a href="/team/admin/ai">Admin › Claude AI</a> first. The agent uses Claude to read the web.</p>}
+            {off && <p className="note bad">The Discovery agent is switched off.</p>}
+            <form action={run}>
+              <div className="fld"><label htmlFor="d-brief">Who are you looking for?</label>
+                <textarea id="d-brief" name="brief" rows={3} maxLength={300} required
+                  placeholder="e.g. Fitness creators in Mumbai who post in Hindi, 50k to 2 lakh followers" /></div>
+              <button className="btn plum" style={{ marginTop: 12 }} disabled={!cfg || off || !canRun}>Find creators</button>
+              <p className="hint" style={{ marginTop: 10 }}>
+                Takes about a minute. At most {DISCOVERY_CAPS.searches} web searches and {DISCOVERY_CAPS.candidates} candidates per search. {canRun ? "" : "Only owners and admins can start a search; anyone on the team can review."}
+              </p>
+            </form>
+          </Card>
+
+          <Card title={`Review queue (${pending.length})`} flush>
+            {pending.length === 0 ? <Empty title="Nothing to review">Run a search to fill the queue.</Empty> : (
+              <div className="cx-list">
+                {pending.map((c) => {
+                  const conf = parse(c.confirmed) || {};
+                  const ev = parse(c.evidence) || [];
+                  const [tone, label] = CONFIRM[c.confirm_status] || CONFIRM.not_checked;
+                  const count = c.platform === "instagram" ? conf.followers : conf.subscribers;
+                  return (
+                    <div key={c.id} className="cx-li" style={{ alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+                      <div className="cx-grow" style={{ minWidth: 260 }}>
+                        <b>{c.name || conf.name || conf.title || c.handle}</b>{" "}
+                        <a href={profileUrl(creatorHandle(c.platform, c.handle))} target="_blank" rel="noopener noreferrer nofollow">
+                          {c.platform === "youtube" ? "YouTube" : "Instagram"} @{c.handle}</a>
+                        <small>
+                          {[c.niche, c.city, c.language].filter(Boolean).join(" · ") || "No niche, city or language in the sources"}
+                          {" · "}{count != null ? `${compact(count)} ${c.platform === "youtube" ? "subscribers (YouTube, rounded)" : "followers (Instagram API)"}` : c.claimed_followers ? `a source claims ${c.claimed_followers} (not confirmed)` : "followers unknown"}
+                        </small>
+                        <small>
+                          Sources: {ev.slice(0, 3).map((e, i) => <span key={i}>{i ? ", " : ""}<a href={e.url} target="_blank" rel="noopener noreferrer nofollow">{(e.title || e.url).slice(0, 60)}</a></span>)}
+                          {c.handle_in_sources ? "" : " · handle not quoted in the sources, check it"}
+                          {c.confirm_note ? ` · ${c.confirm_note}` : ""}
+                        </small>
+                      </div>
+                      <span className="cx-end" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <Pill tone={tone}>{label}</Pill>
+                        <form action={approve} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <input type="hidden" name="id" value={c.id} />
+                          <input name="niche" defaultValue={c.niche || ""} placeholder="Niche" aria-label="Niche" style={{ width: 110 }} />
+                          <input name="city" defaultValue={c.city || ""} placeholder="City" aria-label="City" style={{ width: 100 }} />
+                          <input name="language" defaultValue={c.language || ""} placeholder="Language" aria-label="Language" style={{ width: 100 }} />
+                          <button className="btn sm plum">Approve</button>
+                        </form>
+                        <form action={reject}><input type="hidden" name="id" value={c.id} /><button className="btn sm">Reject</button></form>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          {removals.length > 0 && (
+            <Card title={`Removal requests (${removals.length})`} flush>
+              <div className="cx-list">
+                {removals.map((r) => (
+                  <div key={r.id} className="cx-li">
+                    <div className="cx-grow"><b>{r.platform === "youtube" ? "YouTube" : "Instagram"} @{r.handle}</b><small>{when(r.at)}{r.contact ? ` · reply to ${r.contact}` : ""}{r.note ? ` · ${r.note}` : ""}</small></div>
+                    <span className="cx-end"><form action={handleRemoval}><input type="hidden" name="id" value={r.id} /><button className="btn sm plum" disabled={!canRun}>Remove and block</button></form></span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+        </div>
+
+        <div className="cx-stack">
+          <Card title="Data sources">
+            <div className="cx-list">
+              <div className="cx-li"><div className="cx-grow"><b>Public web</b><small>Claude web search. Instagram, Facebook, YouTube, TikTok and Threads pages are excluded ({BLOCKED_DOMAINS.length} sites).</small></div><span className="cx-end"><Pill tone={cfg ? "done" : "out"}>{cfg ? "On" : "Needs key"}</Pill></span></div>
+              <div className="cx-li"><div className="cx-grow"><b>Instagram check</b><small>Meta Business Discovery from Colatch's business account. Public Business and Creator accounts only.</small></div><span className="cx-end"><Pill tone={ig ? "done" : "out"}>{ig ? "On" : "Not connected"}</Pill></span></div>
+              <div className="cx-li"><div className="cx-grow"><b>YouTube check</b><small>YouTube Data API. Numbers are cleared after 30 days, as YouTube requires.</small></div><span className="cx-end"><Pill tone={yt ? "done" : "out"}>{yt ? "On" : "Not connected"}</Pill></span></div>
+            </div>
+            <p className="hint" style={{ marginTop: 10 }}>No Instagram scraping, no logged-in collection, no DMs. Follower numbers from web pages are never treated as real. Creators can ask to be removed at <a href="/remove">/remove</a>.</p>
+          </Card>
+          <Card title="Recent searches">
+            {runs.length === 0 ? <p className="hint">None yet.</p> : (
+              <div className="cx-list">{runs.map((r) => (
+                <div key={r.id} className="cx-li"><div className="cx-grow"><b>{r.brief.slice(0, 70)}</b><small>{when(r.started_at)} · {r.searches} searches · {r.found} found · {r.added} queued{r.error ? ` · ${r.error}` : ""}</small></div>
+                  <span className="cx-end"><Pill tone={r.state === "done" ? "done" : r.state === "running" ? "soft" : "out"}>{r.state}</Pill></span></div>
+              ))}</div>
+            )}
+          </Card>
+          {canRun && (
+            <Card title="Switch">
+              <form action={toggle}><input type="hidden" name="off" value={off ? "0" : "1"} /><button className="btn sm">{off ? "Switch the agent on" : "Switch the agent off"}</button></form>
+            </Card>
+          )}
+        </div>
+      </div>
+    </TeamShell>
+  );
+}

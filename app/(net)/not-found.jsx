@@ -17,7 +17,7 @@ export default async function NotFound() {
   const [briefs, ideas, creators] = await Promise.all([
     one("SELECT COUNT(*) n FROM campaigns WHERE status='open'"),
     one("SELECT COUNT(*) n FROM creator_pitches WHERE status='live'"),
-    one("SELECT COUNT(*) n FROM creators WHERE status <> 'blacklisted'"),
+    one("SELECT COUNT(*) n FROM creators WHERE status <> 'blacklisted' AND (source <> 'discovery' OR owner_verified = 1)"),
   ]);
   const live = [
     briefs != null && { label: "Open briefs", value: briefs, foot: "creators can apply now", href: "/creator" },
