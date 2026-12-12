@@ -191,7 +191,7 @@ export default async function Page({ searchParams }) {
   const has = (k, x) => (v[k] ?? "").split(", ").includes(x);
   const origin = `https://${headers().get("host")}`;
   // Read-only, for the form view: the network a brief is matched against. A failure only hides the strip.
-  const net = done ? null : await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT LOWER(city)) cities, COUNT(*) FILTER (WHERE owner_verified=1) owned FROM creators WHERE status <> 'blacklisted'").first().catch(() => null);
+  const net = done ? null : await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT LOWER(city)) cities, COUNT(*) FILTER (WHERE owner_verified=1) owned FROM creators WHERE status <> 'blacklisted' AND (source <> 'discovery' OR owner_verified = 1)").first().catch(() => null);
 
   const hero = (
     <PageHeader variant="hero" eyebrow="For brands"

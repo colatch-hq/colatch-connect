@@ -17,7 +17,7 @@ import { logError } from './security';
 import { notify, teamInbox, type Template } from './notify';
 import { inr } from './creators';
 
-export const JOB_NAMES = ['auto_approve', 'reminders', 'usage_expiry', 'webhook_retries', 'webhook_catchup'] as const;
+export const JOB_NAMES = ['auto_approve', 'reminders', 'usage_expiry', 'webhook_retries', 'webhook_catchup', 'discovery_purge'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const JOB_LABEL: Record<JobName, string> = {
   auto_approve: 'Draft auto-approve',
@@ -25,8 +25,10 @@ export const JOB_LABEL: Record<JobName, string> = {
   usage_expiry: 'Usage-rights expiry alerts',
   webhook_retries: 'Webhook retries',
   webhook_catchup: 'Webhook catch-up for new briefs, deals, applications',
+  discovery_purge: 'Discovery clean-up (30-day YouTube data, old candidates)',
 };
 
+import { purgeDiscovery } from './discovery';
 const DAY = 864e5;
 
 export type ReminderCfg = { unpaidDays: number; draftDueDays: number; payoutStuckDays: number; usageWarnDays: number; staleDays: number };
@@ -244,5 +246,6 @@ export async function runAll(now = new Date(), scope: Scope = {}): Promise<JobRe
   out.push(await runJob('usage_expiry', () => usageExpiry(now, scope)));
   out.push(await runJob('webhook_catchup', () => webhookCatchup(now)));
   out.push(await runJob('webhook_retries', () => webhookRetries(now)));
+  out.push(await runJob('discovery_purge', () => purgeDiscovery()));
   return out;
 }

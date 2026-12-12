@@ -14,6 +14,7 @@ import { findSimilar } from "@/lib/net/lookalike";
 import { AudienceBars, PlatformList } from "../../../_ui/CreatorProfileFields";
 import { inrShort } from "@/lib/net/dashboard";
 import { Crumbs, DataTable, Grid, Section, Card, AsideCard, Pill, Avatar } from "@/components/ui";
+import { profileUrl } from "@/lib/net/discovery";
 
 export const metadata = { title: "Creator", robots: { index: false, follow: false } };
 
@@ -144,7 +145,7 @@ export default async function Page({ params, searchParams }) {
           <div className="tr-hero__top">
             <Crumbs crumbs={[{ label: "Influencer finder", href: "/team/creators" }, { label: display }]} />
             <div className="tr-hero__actions">
-              <a className="btn sm" href={`https://instagram.com/${c.handle}`} target="_blank" rel="noopener">Instagram ↗</a>
+              <a className="btn sm" href={profileUrl(c.handle)} target="_blank" rel="noopener">{String(c.handle).startsWith("yt:") ? "YouTube" : "Instagram"} ↗</a>
               {wa && <a className="btn sm" href={wa} target="_blank" rel="noopener">WhatsApp ↗</a>}
               {ig && <form action={act}>{hidden("review")}<button className="btn-foil">AI review</button></form>}
             </div>
