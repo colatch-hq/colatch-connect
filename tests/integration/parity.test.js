@@ -132,3 +132,27 @@ test("housekeeping removes only old throwaway rows", async () => {
   await housekeeping();
   assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM finance_ledger").first()).n), ledger, "money is never touched");
 });
+
+test("discovery plan: loads once, waits without a Claude key, respects the team limit", async () => {
+  const P = await import("@/lib/net/discoveryPlan");
+  const D = await import("@/lib/net/discovery");
+  assert.equal(await P.loadPlan("admin-1"), 80);
+  assert.equal(await P.loadPlan("admin-1"), 0, "loading again adds nothing");
+  const r = await P.runNext("admin-1");
+  assert.equal(r.state, "stopped");
+  assert.match(r.message, /Claude key/);
+  const s = await P.planStatus();
+  assert.deepEqual([s.total, s.queued, s.done], [80, 80, 0], "the brief went back to the queue");
+  // Plan runs skip the per-person limit but not the team limit. Start from an empty day.
+  await db.prepare("DELETE FROM discovery_runs").run();
+  for (let i = 0; i < 6; i++) await db.prepare("INSERT INTO discovery_runs (id, brief, requested_by, state) VALUES (?, 'x', 'admin-1', 'done')").bind(`pl-${i}`).run();
+  assert.match(await D.runBlocked("admin-1"), /Your 5 searches/);
+  assert.equal(await D.runBlocked("admin-1", db, { plan: true }), null);
+  await D.setTeamCap(15);
+  for (let i = 6; i < 16; i++) await db.prepare("INSERT INTO discovery_runs (id, brief, requested_by, state) VALUES (?, 'x', 'admin-2', 'done')").bind(`pl-${i}`).run();
+  assert.match(await D.runBlocked("admin-1", db, { plan: true }), /team's 15 searches/);
+  await D.setTeamCap(40);
+  assert.equal(await D.teamCap(), 40);
+  assert.equal(await D.runBlocked("admin-1", db, { plan: true }), null, "a higher limit lets the plan carry on");
+  await assert.rejects(D.setTeamCap(1000));
+});

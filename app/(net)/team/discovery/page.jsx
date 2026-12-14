@@ -12,8 +12,11 @@ import { metaReady } from "@/lib/net/meta";
 import { compact } from "@/lib/net/creators";
 import {
   runDiscovery, approveCandidate, rejectCandidate, removeAndBlock, discoveryOff, setDiscoveryOff, youtubeReady,
-  DISCOVERY_CAPS, BLOCKED_DOMAINS, profileUrl, creatorHandle,
+  DISCOVERY_CAPS, BLOCKED_DOMAINS, profileUrl, creatorHandle, teamCap, setTeamCap, TEAM_CAP_CHOICES,
 } from "@/lib/net/discovery";
+import { loadPlan, planStatus, planRecent, retryFailed } from "@/lib/net/discoveryPlan";
+import PlanRunner from "@/components/cx/PlanRunner";
+import { importList, confirmPending, IMPORT_COLUMNS } from "@/lib/net/discoveryImport";
 import { PageHead, Card, Pill, Kpis, Empty } from "@/components/cx/parts";
 import VoiceAsk from "@/components/cx/VoiceAsk";
 import { addToShortlist, shortlistMessage } from "@/lib/net/shortlist";
@@ -81,6 +84,58 @@ async function handleRemoval(fd) {
   redirect(flashUrl(BACK, "ok", done));
 }
 
+async function planAction(fd) {
+  "use server";
+  const me = await requireTeam("team", BACK);
+  if (me.role !== "owner" && me.role !== "admin") redirect(flashUrl(BACK, "err", "Only owners and admins can change the plan."));
+  const a = String(fd.get("action") || "");
+  let msg = "";
+  try {
+    if (a === "load") { const n = await loadPlan(me.id); msg = n ? `Plan loaded: ${n} briefs ready to run.` : "The plan is already loaded."; }
+    else if (a === "retry") { const n = await retryFailed(); msg = `${n} failed briefs will run again.`; }
+    else if (a === "cap") { const n = Number(fd.get("cap")); await setTeamCap(n); msg = `Daily limit set to ${n} searches for the team.`; }
+    await audit({ kind: "team", id: me.id }, `discovery.plan_${a}`, "setting", "discovery_plan", { cap: fd.get("cap") || null });
+  } catch (e) { redirect(flashUrl(BACK, "err", e?.message || "Couldn't change the plan.") + "#plan"); }
+  redirect(flashUrl(BACK, "ok", msg) + "#plan");
+}
+
+/** Approve several candidates at once: the ticked ones, or every one the official API confirmed. A person still decides. */
+async function bulkApprove(fd) {
+  "use server";
+  const me = await requireTeam("shortlist", BACK);
+  const ids = fd.get("all_confirmed") === "1"
+    ? ((await env.DB.prepare("SELECT id FROM creator_candidates WHERE review='pending' AND confirm_status='confirmed' ORDER BY created_at LIMIT 100").all()).results ?? []).map((r) => r.id)
+    : [...new Set(fd.getAll("pick").map(String))].slice(0, 100);
+  if (!ids.length) redirect(flashUrl(backFor(fd), "err", "Tick at least one creator first."));
+  let ok = 0; const errs = [];
+  for (const id of ids) {
+    try { const cid = await approveCandidate(id, me.id); ok++; await audit({ kind: "team", id: me.id }, "discovery.approve", "creator", cid, { candidate: id, bulk: true }); }
+    catch (e) { errs.push(e?.message || "error"); }
+  }
+  redirect(flashUrl(backFor(fd), ok ? "ok" : "err", `${ok} added to Creators as Public data · not verified.${errs.length ? ` ${errs.length} not added (${[...new Set(errs)].slice(0, 2).join("; ")}).` : ""}`));
+}
+
+async function importAction(fd) {
+  "use server";
+  const me = await requireTeam("team", BACK);
+  if (me.role !== "owner" && me.role !== "admin") redirect(flashUrl(BACK, "err", "Only owners and admins can import lists."));
+  let msg = "", tone = "ok";
+  try {
+    if (fd.get("action") === "confirm") msg = await confirmPending();
+    else {
+      const f = fd.get("file");
+      if (!f || typeof f === "string" || !f.size) throw new Error("Choose a CSV file.");
+      if (f.size > 3_000_000) throw new Error("The file is over 3 MB.");
+      const r = await importList(await f.text(), me.email);
+      const sk = Object.entries(r.skipped).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ");
+      msg = `${r.added} added to the review queue${sk ? `; skipped ${sk}` : ""}.`;
+      await audit({ kind: "team", id: me.id }, "discovery.import", "creator_candidates", "list", { added: r.added });
+      if (!r.added) tone = "err";
+    }
+  } catch (e) { msg = e?.message || "Import failed."; tone = "err"; }
+  redirect(flashUrl(BACK, tone, msg) + "#import");
+}
+
 async function toggle(fd) {
   "use server";
   const me = await requireTeam("team", BACK);
@@ -110,6 +165,8 @@ export default async function Page({ searchParams }) {
     env.DB.prepare("SELECT * FROM creator_removal_requests WHERE status='open' ORDER BY at ASC LIMIT 50").all().then((r) => r.results ?? []).catch(() => []),
     env.DB.prepare("SELECT COUNT(*) n, COALESCE(SUM(added),0) added FROM discovery_runs WHERE started_at >= date_trunc('day', now())").first().catch(() => null),
   ]);
+  const [cap, plan, planLog] = await Promise.all([teamCap(), planStatus(), planRecent(6)]);
+  const confirmedCount = pending.filter((c) => c.confirm_status === "confirmed").length;
   const approvedTotal = await env.DB.prepare("SELECT COUNT(*) n FROM creators WHERE source='discovery'").first().catch(() => null);
   const ig = metaReady(env), yt = youtubeReady();
   const campId = typeof searchParams?.campaign === "string" ? searchParams.campaign.slice(0, 80) : "";
@@ -123,7 +180,7 @@ export default async function Page({ searchParams }) {
       {camp && <div className="note good">For campaign <a className="link" href={`/team/campaigns/${camp.id}`}><b>{camp.title}</b>{camp.brand ? ` · ${camp.brand}` : ""}</a>: creators you approve here also go straight onto its client shortlist.</div>}
       <Kpis label="Discovery at a glance" items={[
         { label: "Waiting for review", value: pending.length, foot: "candidates", feat: pending.length > 0 },
-        { label: "Searches today", value: `${Number(today?.n || 0)} / ${DISCOVERY_CAPS.team}`, foot: `${DISCOVERY_CAPS.perPerson} per person` },
+        { label: "Searches today", value: `${Number(today?.n || 0)} / ${cap}`, foot: `${DISCOVERY_CAPS.perPerson} per person` },
         { label: "Added from discovery", value: Number(approvedTotal?.n || 0), foot: "creators, all time" },
         { label: "Removal requests", value: removals.length, foot: removals.length ? "open: handle within 7 days" : "none open" },
       ]} />
@@ -145,7 +202,43 @@ export default async function Page({ searchParams }) {
             </form>
           </Card>
 
+          <Card title="Discovery plan" id="plan">
+            {plan.total === 0 ? <>
+              <p className="small" style={{ marginTop: 0 }}>A ready list of 80 searches across beauty, fashion, food, fitness, tech, finance education, travel, parenting, comedy, gaming, auto and regional creators in Hindi, Tamil, Telugu, Bengali, Marathi, Kannada, Malayalam, Punjabi and Gujarati. Run together, they should fill the review queue with roughly 1,000 creators after duplicates.</p>
+              {canRun ? <form action={planAction}><input type="hidden" name="action" value="load" /><button className="btn plum">Load the plan</button></form> : <p className="hint">An owner or admin loads the plan.</p>}
+            </> : <>
+              <PlanRunner initial={plan} disabled={!cfg || off || !canRun} />
+              {planLog.length > 0 && <details style={{ marginTop: 10 }}><summary className="hint">Last briefs</summary>
+                <ul className="hint" style={{ paddingLeft: 18 }}>{planLog.map((r) => <li key={r.position}>#{r.position} {r.brief} · {r.state === "done" ? `${r.added} added` : r.state}{r.note ? ` · ${r.note}` : ""}</li>)}</ul></details>}
+              {canRun && <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+                <form action={planAction} className="row" style={{ gap: 6 }}><input type="hidden" name="action" value="cap" />
+                  <label className="hint" htmlFor="d-cap">Team searches a day</label>
+                  <select id="d-cap" name="cap" defaultValue={String(cap)}>{TEAM_CAP_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+                  <button className="btn sm">Save</button></form>
+                {plan.failed > 0 && <form action={planAction}><input type="hidden" name="action" value="retry" /><button className="btn sm">Retry {plan.failed} failed</button></form>}
+              </div>}
+              <p className="hint" style={{ marginBottom: 0 }}>Each search uses up to {DISCOVERY_CAPS.searches} Claude web searches; every search, plan or not, counts toward the team limit. A higher limit finishes sooner and costs more Claude usage on the same day.</p>
+            </>}
+          </Card>
+
+          {canRun && <Card title="Import a list" id="import">
+            <p className="small" style={{ marginTop: 0 }}>A CSV of creators researched from public pages. Every row needs a public source link (not an Instagram or Facebook page). Rows join the review queue like agent results; known and removed creators are skipped.</p>
+            <form action={importAction} className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <input type="file" name="file" accept=".csv,text/csv" required aria-label="CSV file" />
+              <button className="btn sm plum">Import</button>
+            </form>
+            <p className="hint">Columns: <code className="k">{IMPORT_COLUMNS.join(", ")}</code>. Platform is instagram or youtube.</p>
+            <form action={importAction}><input type="hidden" name="action" value="confirm" /><button className="btn sm">Check unconfirmed against Instagram and YouTube</button></form>
+          </Card>}
+
           <Card title={`Review queue (${pending.length})`} flush>
+            {pending.length > 0 && <div className="cx-bulk" style={{ position: "static" }}>
+              <form id="bulk-approve" action={bulkApprove} className="row" style={{ gap: 8, flexWrap: "wrap" }}>{campHidden}
+                <button className="btn sm plum">Approve ticked</button>
+                {confirmedCount > 0 && <button className="btn sm" name="all_confirmed" value="1">Approve all {confirmedCount} confirmed by API</button>}
+                <span className="hint">Bulk approval adds them as they are; edit niche or city on a single row first if needed.</span>
+              </form>
+            </div>}
             {pending.length === 0 ? <Empty title="Nothing to review">Run a search to fill the queue.</Empty> : (
               <div className="cx-list">
                 {pending.map((c) => {
@@ -155,6 +248,7 @@ export default async function Page({ searchParams }) {
                   const count = c.platform === "instagram" ? conf.followers : conf.subscribers;
                   return (
                     <div key={c.id} className="cx-li" style={{ alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+                      <input type="checkbox" className="cx-pick" name="pick" value={c.id} form="bulk-approve" aria-label={`Tick @${c.handle}`} style={{ marginTop: 4 }} />
                       <div className="cx-grow" style={{ minWidth: 260 }}>
                         <b>{c.name || conf.name || conf.title || c.handle}</b>{" "}
                         <a href={profileUrl(creatorHandle(c.platform, c.handle))} target="_blank" rel="noopener noreferrer nofollow">

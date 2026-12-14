@@ -200,15 +200,32 @@ export async function setDiscoveryOff(off: boolean) {
   await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('discovery_off', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").bind(off ? '1' : '0').run();
 }
 
-/** Null when a run may start now, or the reason it may not. Also closes runs stuck for more than 5 minutes. */
-export async function runBlocked(actor: string, db: any = env.DB): Promise<string | null> {
+/** Admins can raise the team's daily search limit (15 by default) for a big push such as the Discovery plan. */
+export const TEAM_CAP_CHOICES = [15, 25, 40, 60];
+export async function teamCap(db: any = env.DB): Promise<number> {
+  const r = await db.prepare("SELECT value FROM app_settings WHERE key='discovery_team_cap'").first().catch(() => null);
+  const n = Number(r?.value);
+  return TEAM_CAP_CHOICES.includes(n) ? n : DISCOVERY_CAPS.team;
+}
+export async function setTeamCap(n: number) {
+  if (!TEAM_CAP_CHOICES.includes(n)) throw new Error('Pick one of the listed limits.');
+  await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('discovery_team_cap', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").bind(String(n)).run();
+}
+
+/**
+ * Null when a run may start now, or the reason it may not. Also closes runs stuck for more than 5 minutes.
+ * Plan runs (opts.plan) count against the team's daily limit but not the person's: one admin presses Run the plan.
+ */
+export async function runBlocked(actor: string, db: any = env.DB, opts: { plan?: boolean } = {}): Promise<string | null> {
   if (await discoveryOff()) return 'The Discovery agent is switched off by an admin.';
   await db.prepare(`UPDATE discovery_runs SET state='failed', error='Stopped: took longer than ${DISCOVERY_CAPS.staleMinutes} minutes.', finished_at=now()
     WHERE state='running' AND started_at < now() - interval '${DISCOVERY_CAPS.staleMinutes} minutes'`).run().catch(() => {});
   const running = await db.prepare("SELECT COUNT(*) n FROM discovery_runs WHERE state='running'").first();
   if (Number(running?.n || 0) > 0) return 'Another search is running. Try again in a minute.';
   const team = await db.prepare("SELECT COUNT(*) n FROM discovery_runs WHERE started_at >= date_trunc('day', now())").first();
-  if (Number(team?.n || 0) >= DISCOVERY_CAPS.team) return `The team's ${DISCOVERY_CAPS.team} searches for today are used up. They reset at 05:30 IST.`;
+  const cap = await teamCap(db);
+  if (Number(team?.n || 0) >= cap) return `The team's ${cap} searches for today are used up. They reset at 05:30 IST.`;
+  if (opts.plan) return null;
   const mine = await db.prepare("SELECT COUNT(*) n FROM discovery_runs WHERE requested_by = ? AND started_at >= date_trunc('day', now())").bind(actor).first();
   if (Number(mine?.n || 0) >= DISCOVERY_CAPS.perPerson) return `Your ${DISCOVERY_CAPS.perPerson} searches for today are used up. They reset at 05:30 IST.`;
   return null;
@@ -220,7 +237,7 @@ async function knownChannel(channelId: string): Promise<string | null> {
   return null;
 }
 
-async function alreadyKnown(platform: string, handle: string): Promise<string | null> {
+export async function alreadyKnown(platform: string, handle: string): Promise<string | null> {
   const key = await suppressionKey(platform, handle);
   if (await env.DB.prepare('SELECT 1 FROM creator_suppressions WHERE key = ?').bind(key).first()) return 'removed';
   const c = platform === 'youtube'
@@ -235,7 +252,7 @@ async function alreadyKnown(platform: string, handle: string): Promise<string | 
 export type RunResult = { runId: string; found: number; added: number; skipped: Record<string, number>; searches: number; note?: string };
 
 /** One discovery run for a brief, start to finish (about 30-90 seconds). Writes only to discovery_runs and creator_candidates. */
-export async function runDiscovery(brief: string, actor: string): Promise<RunResult> {
+export async function runDiscovery(brief: string, actor: string, opts: { plan?: boolean } = {}): Promise<RunResult> {
   const text = String(brief || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 300);
   if (text.length < 4) throw new ClaudeError('Describe the creators you want, e.g. "fitness creators in Mumbai who speak Hindi".', 0, false, 'other');
   const cfg = await claudeConfig();
@@ -244,7 +261,7 @@ export async function runDiscovery(brief: string, actor: string): Promise<RunRes
   // Checks and the new run row happen under one lock, so two clicks at once can't both pass the limits.
   const blocked = await env.DB.tx(async (t: any) => {
     await t.prepare('SELECT pg_advisory_xact_lock(727002)').first();
-    const why = await runBlocked(actor, t);
+    const why = await runBlocked(actor, t, opts);
     if (!why) await t.prepare('INSERT INTO discovery_runs (id, brief, requested_by) VALUES (?, ?, ?)').bind(runId, text, actor).run();
     return why;
   });
