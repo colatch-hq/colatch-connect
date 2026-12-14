@@ -160,13 +160,17 @@ export default async function Page({ searchParams }) {
   const [cfg, off, pending, runs, removals, today] = await Promise.all([
     claudeConfig().catch(() => null),
     discoveryOff(),
-    env.DB.prepare("SELECT * FROM creator_candidates WHERE review='pending' ORDER BY (confirm_status='confirmed') DESC, created_at DESC LIMIT 100").all().then((r) => r.results ?? []).catch(() => []),
+    env.DB.prepare("SELECT * FROM creator_candidates WHERE review='pending' ORDER BY (confirm_status='confirmed') DESC, created_at DESC LIMIT 100 OFFSET ?").bind(Math.max(0, Math.min(5000, (Number(searchParams?.page) || 1) - 1)) * 100).all().then((r) => r.results ?? []).catch(() => []),
     env.DB.prepare("SELECT * FROM discovery_runs ORDER BY started_at DESC LIMIT 8").all().then((r) => r.results ?? []).catch(() => []),
     env.DB.prepare("SELECT * FROM creator_removal_requests WHERE status='open' ORDER BY at ASC LIMIT 50").all().then((r) => r.results ?? []).catch(() => []),
     env.DB.prepare("SELECT COUNT(*) n, COALESCE(SUM(added),0) added FROM discovery_runs WHERE started_at >= date_trunc('day', now())").first().catch(() => null),
   ]);
   const [cap, plan, planLog] = await Promise.all([teamCap(), planStatus(), planRecent(6)]);
-  const confirmedCount = pending.filter((c) => c.confirm_status === "confirmed").length;
+  const counts = await env.DB.prepare("SELECT COUNT(*) n, COUNT(*) FILTER (WHERE confirm_status='confirmed') c FROM creator_candidates WHERE review='pending'").first().catch(() => null);
+  const pendingTotal = Number(counts?.n || 0);
+  const confirmedCount = Math.min(100, Number(counts?.c || 0));
+  const page = Math.max(1, Number(searchParams?.page) || 1);
+  const pages = Math.max(1, Math.ceil(pendingTotal / 100));
   const approvedTotal = await env.DB.prepare("SELECT COUNT(*) n FROM creators WHERE source='discovery'").first().catch(() => null);
   const ig = metaReady(env), yt = youtubeReady();
   const campId = typeof searchParams?.campaign === "string" ? searchParams.campaign.slice(0, 80) : "";
@@ -179,7 +183,7 @@ export default async function Page({ searchParams }) {
       <Flash sp={searchParams} />
       {camp && <div className="note good">For campaign <a className="link" href={`/team/campaigns/${camp.id}`}><b>{camp.title}</b>{camp.brand ? ` · ${camp.brand}` : ""}</a>: creators you approve here also go straight onto its client shortlist.</div>}
       <Kpis label="Discovery at a glance" items={[
-        { label: "Waiting for review", value: pending.length, foot: "candidates", feat: pending.length > 0 },
+        { label: "Waiting for review", value: pendingTotal, foot: "candidates", feat: pendingTotal > 0 },
         { label: "Searches today", value: `${Number(today?.n || 0)} / ${cap}`, foot: `${DISCOVERY_CAPS.perPerson} per person` },
         { label: "Added from discovery", value: Number(approvedTotal?.n || 0), foot: "creators, all time" },
         { label: "Removal requests", value: removals.length, foot: removals.length ? "open: handle within 7 days" : "none open" },
@@ -231,11 +235,16 @@ export default async function Page({ searchParams }) {
             <form action={importAction}><input type="hidden" name="action" value="confirm" /><button className="btn sm">Check unconfirmed against Instagram and YouTube</button></form>
           </Card>}
 
-          <Card title={`Review queue (${pending.length})`} flush>
+          <Card title={`Review queue (${pendingTotal.toLocaleString("en-IN")})`} id="queue" flush>
+            {pages > 1 && <div className="row hint" style={{ gap: 10, padding: "10px 16px", flexWrap: "wrap" }}>
+              Showing {(page - 1) * 100 + 1}–{Math.min(page * 100, pendingTotal)} of {pendingTotal.toLocaleString("en-IN")}, confirmed first.
+              {page > 1 && <a className="link" href={`${BACK}?page=${page - 1}${camp ? `&campaign=${camp.id}` : ""}#queue`}>← Previous 100</a>}
+              {page < pages && <a className="link" href={`${BACK}?page=${page + 1}${camp ? `&campaign=${camp.id}` : ""}#queue`}>Next 100 →</a>}
+            </div>}
             {pending.length > 0 && <div className="cx-bulk" style={{ position: "static" }}>
               <form id="bulk-approve" action={bulkApprove} className="row" style={{ gap: 8, flexWrap: "wrap" }}>{campHidden}
                 <button className="btn sm plum">Approve ticked</button>
-                {confirmedCount > 0 && <button className="btn sm" name="all_confirmed" value="1">Approve all {confirmedCount} confirmed by API</button>}
+                {confirmedCount > 0 && <button className="btn sm" name="all_confirmed" value="1">Approve {confirmedCount} confirmed by API</button>}
                 <span className="hint">Bulk approval adds them as they are; edit niche or city on a single row first if needed.</span>
               </form>
             </div>}
@@ -263,9 +272,9 @@ export default async function Page({ searchParams }) {
                           {c.confirm_note ? ` · ${c.confirm_note}` : ""}
                         </small>
                       </div>
-                      <span className="cx-end" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <span className="cx-end cx-qend">
                         <Pill tone={tone}>{label}</Pill>
-                        <form action={approve} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <form action={approve} className="cx-qform">
                           <input type="hidden" name="id" value={c.id} />
                           {campHidden}
                           <input name="niche" defaultValue={c.niche || ""} placeholder="Niche" aria-label="Niche" style={{ width: 110 }} />
