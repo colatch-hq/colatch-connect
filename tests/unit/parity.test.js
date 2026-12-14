@@ -119,3 +119,22 @@ test("time budget: stops starting work when time is up, runs a few at a time", a
   const bad = await withBudget([1, 2], async () => { throw new Error("x"); }, 1000);
   assert.equal(bad.failed, 2, "a throwing item counts as failed, the rest carry on");
 });
+
+test("discovery plan: 80 distinct briefs, each a valid search", async () => {
+  const { PLAN_BRIEFS } = await import("@/lib/net/discoveryPlan");
+  assert.equal(PLAN_BRIEFS.length, 80);
+  assert.equal(new Set(PLAN_BRIEFS).size, 80, "no duplicates");
+  for (const b of PLAN_BRIEFS) assert.ok(b.length >= 20 && b.length <= 300, b);
+  assert.ok(PLAN_BRIEFS.every((b) => !/instagram\.com|scrape/i.test(b)));
+});
+
+test("list import: CSV parsing and row checks", async () => {
+  const { parseCsv, cleanRow } = await import("@/lib/net/discoveryImport");
+  assert.deepEqual(parseCsv('a,b\n"x, y","he said ""hi"""\r\n'), [["a", "b"], ["x, y", 'he said "hi"']]);
+  const ok = cleanRow({ platform: "Instagram", handle: "@Priya.Fit", source_url: "https://example.com/list", name: "Priya" });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.row.handle, "priya.fit");
+  assert.equal(cleanRow({ platform: "instagram", handle: "priya", source_url: "https://www.instagram.com/priya" }).why, "source", "an Instagram page is not a source");
+  assert.equal(cleanRow({ platform: "tiktok", handle: "x", source_url: "https://e.com" }).why, "platform");
+  assert.equal(cleanRow({ platform: "youtube", handle: "https://www.youtube.com/@TechBurner", source_url: "https://e.com" }).row.handle, "techburner");
+});

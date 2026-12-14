@@ -578,3 +578,12 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
   body:has(.doc-page) .doc-page,body:has(.doc-page) .doc-page *{visibility:visible}
   body:has(.doc-page) .doc-page{position:absolute;inset:0 0 auto 0;border:0;box-shadow:none;border-radius:0;padding:0}
 }
+
+/* Discover review queue: the edit boxes take the full row on a phone instead of running off the screen */
+.cx-li .cx-qend{flex:0 1 auto;min-width:0;flex-wrap:wrap;justify-content:flex-end}
+.cx-qform{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-width:0}
+@media (max-width:640px){
+  .cx-li .cx-qend{flex:1 1 100%;margin-left:0;justify-content:flex-start}
+  .cx-qform{flex:1 1 100%}
+  .cx-qform input{flex:1 1 30%;width:auto!important;min-width:0}
+}
