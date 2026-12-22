@@ -1,5 +1,6 @@
 // The client's approval page: approve or reject many creators at once. Contact details are never shown here.
 import { notFound, redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import PublicShell from "../../../_ui/PublicShell";
 import Flash, { flashUrl } from "../../../_ui/flash";
 import { PageHeader, DataTable, Cell, Section, FilterChips, FilterBar } from "@/components/ui";
@@ -24,7 +25,9 @@ async function decide(fd) {
   const here = `/mc/client/${encodeURIComponent(token)}`;
   const step = String(fd.get("step") ?? "");
   let r;
-  try { r = await clientStep(k.id, step, fd.getAll("ids"), fd.get("reason")); }
+  const who = String(fd.get("approver") ?? "").trim().slice(0, 80);
+  if (who) cookies().set("mc_who", who, { httpOnly: true, secure: true, sameSite: "lax", path: "/mc/client", maxAge: 90 * 86400 });
+  try { r = await clientStep(k.id, step, fd.getAll("ids"), fd.get("reason"), who); }
   catch (e) {
     if (!(e instanceof MassError)) await logError("mass.client", e, { campaign: k.id });
     redirect(flashUrl(here, "err", e instanceof MassError ? e.message : "Something went wrong and nothing was saved. Try again."));
@@ -54,6 +57,7 @@ export default async function Page({ params, searchParams }) {
         {canDecide && <form id="mc-decide" action={decide} className="mc-bulk">
           <input type="hidden" name="t" value={params.token} />
           <PickAll form="mc-decide" />
+          <input name="approver" required minLength={3} maxLength={80} defaultValue={cookies().get("mc_who")?.value || ""} placeholder="Your full name" aria-label="Your full name, saved with each decision" autoComplete="name" />
           <input name="reason" maxLength={300} placeholder="Reason (needed to reject)" aria-label="Reason, needed to reject" />
           <button className="btn plum" name="step" value="approve">Approve selected</button>
           <button className="btn" name="step" value="decline">Reject selected</button>
@@ -70,7 +74,7 @@ export default async function Page({ params, searchParams }) {
         ]} />
         <Pager p={p} noun={["creator", "creators"]} hrefFor={(n) => pageHref(searchParams, n, { path: `/mc/client/${params.token}` })} />
       </Section>
-      <p className="hint">Follower counts are given by the creators. This link is private: anyone who has it can approve creators.</p>
+      <p className="hint">Follower counts are given by the creators. This link is private: anyone who has it can approve creators. Your name, the date and each decision are saved.</p>
     </PublicShell>
   );
 }

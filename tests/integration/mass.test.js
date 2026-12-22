@@ -77,14 +77,14 @@ test("a manager can't see or change another manager's creators; viewers can't ch
 
 test("full path: check, client, draft, live, completed; steps can't be skipped or repeated", async () => {
   const r = await M.register(join1, person());
-  assert.equal((await M.clientStep(k, "approve", [r.id], "")).changed, 0, "client can't approve before the Colatch check");
+  assert.equal((await M.clientStep(k, "approve", [r.id], "", "Asha Rao")).changed, 0, "client can't approve before the Colatch check");
   assert.equal((await M.teamStep(k, "live_ok", [r.id], "", owner)).changed, 0);
   await M.teamStep(k, "send", [r.id], "", owner);
-  await assert.rejects(() => M.clientStep(k, "decline", [r.id], ""), /reason/);
-  await assert.rejects(() => M.clientStep(k, "send", [r.id], ""), /Pick an action/);
-  await assert.rejects(() => M.clientStep(k, "constructor", [r.id], ""), /Pick an action/);
-  assert.equal((await M.clientStep(k, "approve", [r.id], "")).changed, 1);
-  assert.equal((await M.clientStep(k, "decline", [r.id], "changed mind")).changed, 0, "a decision is final here");
+  await assert.rejects(() => M.clientStep(k, "decline", [r.id], "", "Asha Rao"), /reason/);
+  await assert.rejects(() => M.clientStep(k, "send", [r.id], "", "Asha Rao"), /Pick an action/);
+  await assert.rejects(() => M.clientStep(k, "constructor", [r.id], "", "Asha Rao"), /Pick an action/);
+  assert.equal((await M.clientStep(k, "approve", [r.id], "", "Asha Rao")).changed, 1);
+  assert.equal((await M.clientStep(k, "decline", [r.id], "changed mind", "Asha Rao")).changed, 0, "a decision is final here");
   await assert.rejects(() => M.sendLive(r.token, "https://www.instagram.com/reel/early1/"), /not waiting/);
   await assert.rejects(() => M.sendDraft(r.token, "javascript:alert(1)"), /https/);
   await M.sendDraft(r.token, "https://drive.google.com/file/d/one");
@@ -102,7 +102,7 @@ test("full path: check, client, draft, live, completed; steps can't be skipped o
   assert.deepEqual(acts, ["registered", "send", "approve", "draft_sent", "draft_changes", "draft_sent", "draft_ok", "live_sent", "live_ok", "completed"]);
   // Someone else can't claim the same post.
   const o = await M.register(join1, person());
-  await M.teamStep(k, "send", [o.id], "", owner); await M.clientStep(k, "approve", [o.id], "");
+  await M.teamStep(k, "send", [o.id], "", owner); await M.clientStep(k, "approve", [o.id], "", "Asha Rao");
   await M.sendDraft(o.token, "https://drive.google.com/file/d/three"); await M.teamStep(k, "draft_ok", [o.id], "", owner);
   await assert.rejects(() => M.sendLive(o.token, "https://instagram.com/p/Live01/?x=1").then(() => M.sendLive(o.token, "https://www.instagram.com/reel/Live01/")), /already used|not waiting/);
 });
@@ -111,7 +111,7 @@ test("policy campaigns: policy and payout steps stay locked until clearance is r
   const p = await camp({ needs_policy: "on", needs_draft: undefined });
   const v = await M.addVendor(p, { name: "P" });
   const r = await M.register(v.join, person());
-  await M.teamStep(p, "send", [r.id], "", owner); await M.clientStep(p, "approve", [r.id], "");
+  await M.teamStep(p, "send", [r.id], "", owner); await M.clientStep(p, "approve", [r.id], "", "Asha Rao");
   assert.equal(await stage(r.id), "policy");
   await assert.rejects(() => M.teamStep(p, "policy_applied", [r.id], "", owner), /Locked until/);
   await assert.rejects(() => M.policiesIssued(p, `${r.ref}, POL-1001`, owner), /Locked until/);
@@ -130,7 +130,7 @@ test("payouts: only completed creators, never twice, never past the client's mon
   const rs = [];
   for (let i = 0; i < 3; i++) {
     const r = await M.register(v.join, person()); rs.push(r);
-    await M.teamStep(p, "send", [r.id], "", owner); await M.clientStep(p, "approve", [r.id], "");
+    await M.teamStep(p, "send", [r.id], "", owner); await M.clientStep(p, "approve", [r.id], "", "Asha Rao");
     if (i < 2) { await M.sendLive(r.token, `https://www.instagram.com/reel/Pay00${i}/`); await M.teamStep(p, "live_ok", [r.id], "", owner); }
   }
   await assert.rejects(async () => M.recordPayouts(p, `${rs[0].ref}, UTR20001`, mgr1), /Only finance/);
@@ -158,7 +158,7 @@ test("emails: one per event, waiting in the outbox while email is off; reminders
   const r = await M.register(join1, person());
   const n = async (t) => Number((await db.prepare("SELECT COUNT(*) n FROM notifications WHERE to_id=? AND template=? AND status='queued'").bind(r.id, t).first()).n);
   assert.equal(await n("mass_registered"), 1);
-  await M.teamStep(k, "send", [r.id], "", owner); await M.clientStep(k, "approve", [r.id], "");
+  await M.teamStep(k, "send", [r.id], "", owner); await M.clientStep(k, "approve", [r.id], "", "Asha Rao");
   await db.prepare("UPDATE mass_creators SET moved_at = now() - interval '3 days' WHERE id=?").bind(r.id).run();
   await M.massReminders(); await M.massReminders();
   assert.equal(await n("mass_reminder"), 1);
@@ -174,7 +174,7 @@ test("5,000 creators: lists, counts and a 500-creator approval stay fast", async
   assert.equal(l.total, 5000); assert.equal(l.rows.length, 100);
   await time("search", () => M.listCreators(p, M.scopeFor(mgr1), { q: "big_4999" }), 1500);
   await time("dashboard", async () => { await M.stageCounts(p, { all: true }); await M.pace(await M.getCampaign(p), { all: true }); await M.vendorBoard(p, { all: true }); }, 2500);
-  const r = await time("approve 500", () => M.clientStep(p, "approve", Array.from({ length: 500 }, (_, i) => `big-${i + 1}`), ""), 3000);
+  const r = await time("approve 500", () => M.clientStep(p, "approve", Array.from({ length: 500 }, (_, i) => `big-${i + 1}`), "", "Asha Rao"), 3000);
   assert.equal(r.changed, 500);
-  await assert.rejects(() => M.clientStep(p, "approve", Array.from({ length: 501 }, (_, i) => `big-${i}`), ""), /up to 500/);
+  await assert.rejects(() => M.clientStep(p, "approve", Array.from({ length: 501 }, (_, i) => `big-${i}`), "", "Asha Rao"), /up to 500/);
 });

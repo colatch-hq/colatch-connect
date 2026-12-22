@@ -23,7 +23,7 @@ async function act(fd) {
   const what = String(fd.get("what") ?? "");
   const back = String(fd.get("back") ?? "");
   const here = back.startsWith(`/team/mass/${id}?`) && !/[\r\n\\]/.test(back) ? back : `/team/mass/${encodeURIComponent(id)}`;
-  const perm = { step: "shortlist", policies: "shortlist", funds: "finance", payouts: "finance" }[what] || "team";
+  const perm = { step: "view", policies: "shortlist", funds: "finance", payouts: "finance", pay_vendor: "finance" }[what] || "team";
   const me = await requireTeam(perm, here);
   if (!(await M.getCampaign(id))) notFound();
   let msg = "Saved.", detail = {};
@@ -44,8 +44,13 @@ async function act(fd) {
       msg = `Paid: ${people(r.changed)}.${skipped(r, "unknown ID, not completed yet, or already paid")}${bad(r)}`;
       detail = { changed: r.changed };
     } else if (what === "funds") {
-      await M.addFunds(id, fd.get("amount"), fd.get("bank_ref"), me); msg = "Client money recorded.";
-      detail = { rupees: String(fd.get("amount")).slice(0, 20) };
+      const refund = fd.get("kind") === "refund";
+      await M.addFunds(id, fd.get("amount"), fd.get("bank_ref"), me, refund ? "refund" : "in"); msg = refund ? "Refund to the client recorded." : "Client money recorded.";
+      detail = { refund, rupees: String(fd.get("amount")).slice(0, 20) };
+    } else if (what === "pay_vendor") {
+      await M.payVendor(id, Object.fromEntries(fd), me); msg = "Vendor payment recorded."; detail = { vendor: fd.get("vendor"), rupees: String(fd.get("amount")).slice(0, 20) };
+    } else if (what === "settings") {
+      await M.saveSettings(id, Object.fromEntries(fd)); msg = "Settings saved.";
     } else if (what === "vendor") {
       const v = await M.addVendor(id, Object.fromEntries(fd)); msg = `${v.code} added. Send them their vendor page link.`;
       detail = { vendor: v.id };
@@ -136,10 +141,12 @@ async function Overview({ k, scope, path }) {
 async function Creators({ k, me, scope, sp, path, Hidden, lock }) {
   const o = { stage: M.STAGES.includes(sp?.stage) ? sp.stage : "", vendor: typeof sp?.vendor === "string" ? sp.vendor : "", q: typeof sp?.q === "string" ? sp.q : "" };
   const [p, c, vs] = await Promise.all([M.listCreators(k.id, scope, { ...o, page: sp?.page, size: 100 }), M.stageCounts(k.id, scope), M.vendorBoard(k.id, scope)]);
-  const edit = can(me.role, "shortlist") && k.status !== "closed";
+  const edit = (can(me.role, "shortlist") || can(me.role, "finance")) && k.status !== "closed";
   // Only the actions that make sense for the chosen stage are offered.
-  const FOR = { check: ["send", "reject", "drop"], client: ["drop"], policy: lock ? ["drop"] : ["policy_applied", "policy_failed", "drop"], draft: ["drop"], draft_check: ["draft_ok", "draft_changes", "drop"], post: ["drop"], live_check: ["live_ok", "live_bad", "drop"] };
-  const steps = o.stage ? FOR[o.stage] || [] : [];
+  const FOR = { check: ["send", "reject", "drop"], client: ["drop"], policy: lock ? ["drop"] : ["policy_applied", "policy_failed", "drop"], draft: ["drop"], draft_check: ["draft_ok", "draft_changes", "drop"], post: ["drop"], live_check: ["live_ok", "live_bad", "drop"],
+    completed: ["reel_down"], paid: ["issue", "payout_back"], rejected: ["undo_client", "undo_reject"], dropped: ["undo_drop"] };
+  for (const s of ["policy", "draft", "post"]) FOR[s].push("undo_client");
+  const steps = (o.stage ? FOR[o.stage] || [] : []).filter((s) => can(me.role, M.TEAM_STEPS[s].perm || "shortlist"));
   const q = new URLSearchParams({ tab: "creators", ...Object.fromEntries(Object.entries(o).filter(([, v]) => v)) });
   const chip = (stage) => { const x = new URLSearchParams(q); x.delete("stage"); if (stage) x.set("stage", stage); return `${path}?${x}`; };
   return (
@@ -163,7 +170,7 @@ async function Creators({ k, me, scope, sp, path, Hidden, lock }) {
           <button className="btn plum">Mark as issued</button></form></details></Card>}
       <DataTable caption="Creators" rows={p.rows} scroll empty={{ title: "No creators here.", body: o.stage || o.q || o.vendor ? "Clear the filters to see everyone." : "They appear once vendors share their registration links." }} columns={[
         { key: "who", label: "Creator", render: (m) => <span className="mc-tick">{edit && steps.length > 0 && <input type="checkbox" name="ids" value={m.id} form="mc-act" aria-label={`Select ${m.name}`} />}<a className="link" href={`${path}/creator/${m.id}`}><Cell title={m.name} sub={m.ref} /></a></span> },
-        { key: "stage", label: "Stage", primary: true, render: (m) => <StagePill stage={m.stage} /> },
+        { key: "stage", label: "Stage", primary: true, render: (m) => <><StagePill stage={m.stage} />{m.issue && <span className="hint"> Problem: {m.issue}</span>}</> },
         { key: "profile", label: "Profile", render: (m) => <a className="link" href={M.profileLink(m.platform, m.handle)} target="_blank" rel="noopener noreferrer nofollow">@{m.handle} ↗</a> },
         { key: "link", label: "Work", render: (m) => { const u = m.live_url || m.draft_url; return u ? <a className="link" href={u} target="_blank" rel="noopener noreferrer nofollow">{m.live_url ? "Live post" : "Draft"} ↗</a> : null; } },
         { key: "followers", label: "Followers", num: true, render: (m) => compact(m.followers) },
@@ -205,6 +212,9 @@ async function Vendors({ k, me, scope, Hidden }) {
 async function Money({ k, me, Hidden, lock, path }) {
   const m = await M.money(k);
   const funds = (await env.DB.prepare("SELECT * FROM mass_funds WHERE campaign_id = ? ORDER BY at DESC LIMIT 100").bind(k.id).all()).results;
+  const vm = await M.vendorMoney(k);
+  const sum = (f) => vm.reduce((a, v) => a + Number(v[f]), 0);
+  const agency = sum("approved") * Number(k.agency_fee_approved_paise) + sum("completed") * Number(k.agency_fee_completed_paise);
   const fin = can(me.role, "finance");
   const short = Math.max(0, m.dueAmount - m.balance);
   return (<>
@@ -214,14 +224,22 @@ async function Money({ k, me, Hidden, lock, path }) {
     ]} />
     {fin && <Grid cols={2}>
       <Card><h2 style={{ marginTop: 0 }}>Money from the client</h2><form action={act} className="mc-form"><Hidden what="funds" />
-        <div className="fld"><label htmlFor="mf-a">Amount received (₹)</label><input id="mf-a" name="amount" inputMode="numeric" required /></div>
+        <div className="fld"><label htmlFor="mf-k">Type</label><select id="mf-k" name="kind"><option value="in">Received from the client</option><option value="refund">Refunded to the client</option></select></div>
+        <div className="fld"><label htmlFor="mf-a">Amount (₹)</label><input id="mf-a" name="amount" inputMode="numeric" required /></div>
         <div className="fld"><label htmlFor="mf-r">Bank reference (UTR)</label><input id="mf-r" name="bank_ref" required maxLength={60} /></div><button className="btn plum">Record money</button></form></Card>
       <Card><h2 style={{ marginTop: 0 }}>Payouts made</h2>{lock ? <p className="hint">{lock}</p> : <form action={act} className="mc-form"><Hidden what="payouts" />
         <div className="fld"><label htmlFor="mf-p">One line per creator: creator ID, UTR</label><textarea id="mf-p" name="rows" rows={6} required placeholder={"CR-00012, UTR12345678"} />
           <p className="hint">Pay through your bank first, then paste its result here. <a className="link" href={`${path}/export?tab=creators&stage=completed`}>Download who is due</a></p></div><button className="btn plum">Record payouts</button></form>}</Card>
     </Grid>}
+    <Section title="Fees" sub="Worked out from the amounts in Setup. Dropped creators don't count.">
+      <KpiStrip label="Fees" items={[{ label: "Colatch has earned", value: rs(agency) }, { label: "Vendors have earned", value: rs(sum("earned")) }, { label: "Left for Colatch", value: rs(agency - sum("earned")), foot: "before staff, tools and tax", featured: true }, { label: "Owed to vendors now", value: rs(sum("due")) }]} />
+      <DataTable caption="Vendor fees" rows={vm} empty={{ title: "No vendors yet." }} columns={[{ key: "name", label: "Vendor", render: (v) => `${v.code} ${v.name}` }, { key: "earned", label: "Earned", num: true, render: (v) => rs(v.earned) }, { key: "paid", label: "Paid", num: true, render: (v) => rs(v.paid) }, { key: "due", label: "Owed", num: true, primary: true, render: (v) => rs(v.due) }]} />
+      {fin && vm.length > 0 && <Card><h2 style={{ marginTop: 0 }}>Record a vendor payment</h2><form action={act} className="mc-bulk" style={{ border: 0, padding: 0 }}><Hidden what="pay_vendor" />
+        <select name="vendor" required aria-label="Vendor">{vm.map((v) => <option key={v.id} value={v.id}>{v.code} {v.name}</option>)}</select><input name="amount" inputMode="numeric" required placeholder="Amount (₹)" aria-label="Amount in rupees" />
+        <input name="invoice_no" required maxLength={60} placeholder="Vendor's invoice number" aria-label="Vendor's invoice number" /><input name="bank_ref" required maxLength={60} placeholder="Bank reference (UTR)" aria-label="Bank reference" /><button className="btn plum">Record payment</button></form></Card>}
+    </Section>
     <Section title="Received from the client"><DataTable caption="Money received" rows={funds} empty={{ title: "Nothing recorded yet." }} columns={[
-      { key: "bank_ref", label: "Bank reference" }, { key: "amount", label: "Amount", num: true, primary: true, render: (f) => rs(f.amount_paise) }, { key: "at", label: "Recorded", render: (f) => when(f.at) }]} /></Section>
+      { key: "bank_ref", label: "Bank reference" }, { key: "amount", label: "Amount", num: true, primary: true, render: (f) => `${f.kind === "refund" ? "Refund " : ""}${rs(f.amount_paise)}` }, { key: "at", label: "Recorded", render: (f) => when(f.at) }]} /></Section>
   </>);
 }
 
@@ -230,12 +248,17 @@ async function Setup({ k, Hidden }) {
   return (<>
     <Card><h2 style={{ marginTop: 0 }}>Registration</h2><p>{k.status === "setup" ? "Not open yet. Add vendors, then open it." : `Status: ${STATUS[k.status][1]}.`}</p>
       <span className="mc-links">{[["open", "Open registration"], ["paused", "Pause registration"], ["closed", "Close campaign"]].filter(([s]) => s !== k.status && !(k.status === "setup" && s !== "open")).map(([s, l]) => <form key={s} action={act}><Hidden what="status" extra={{ status: s }} /><button className={`btn ${s === "open" ? "plum" : ""}`}>{l}</button></form>)}</span></Card>
-    <Card><h2 style={{ marginTop: 0 }}>Client approval page</h2><p className="hint">Anyone with this link can approve or reject creators. Send it only to the client's approver.</p>
+    <Card><h2 style={{ marginTop: 0 }}>Client approval page</h2><p className="hint">Anyone with this link can approve or reject creators. Send it only to the client's approver. All private links stop 30 days after the campaign is closed.</p>
       <span className="mc-links">{k.status !== "setup" && <CopyLink path={`/mc/client/${k.client_token}`} label="Copy client link" />}<form action={act}><Hidden what="rotate" /><button className="btn sm">Replace link</button></form></span>{k.status === "setup" && <p className="hint">It works once registration has opened.</p>}</Card>
     {!!Number(k.needs_policy) && <Card tone={k.clearance_at ? "paper" : "gold"}><h2 style={{ marginTop: 0 }}>Insurer and legal clearance</h2>
       {k.clearance_at ? <><p className="mc-pre">{k.clearance_ref}</p><p className="hint">Recorded {when(k.clearance_at)}.</p></> : <form action={act} className="mc-form"><Hidden what="clearance" />
         <p style={{ margin: 0 }}>Policy and payout steps stay locked until the insurer's compliance head and a lawyer have approved, in writing, how creators are paid.</p>
         <div className="fld"><label htmlFor="mc-clr">Who approved it, when, and where the letter is kept</label><textarea id="mc-clr" name="ref" rows={3} required minLength={8} maxLength={300} /></div><button className="btn plum">Record clearance</button></form>}</Card>}
+    <Card><h2 style={{ marginTop: 0 }}>Campaign details and fees</h2><form action={act} className="mc-form"><Hidden what="settings" />
+      {[["target", "Creators to complete", k.target], ["weekly_target", "Weekly goal", k.weekly_target], ["payout", "Payout per creator (₹)", k.payout_paise / 100], ["agency_a", "Colatch fee when the client approves (₹)", k.agency_fee_approved_paise / 100], ["agency_c", "Colatch fee when completed (₹)", k.agency_fee_completed_paise / 100], ["vendor_a", "Vendor fee when the client approves (₹)", k.vendor_fee_approved_paise / 100], ["vendor_c", "Vendor fee when completed (₹)", k.vendor_fee_completed_paise / 100]].map(([n, l, v]) => <div className="fld" key={n}><label htmlFor={`ms-${n}`}>{l}</label><input id={`ms-${n}`} name={n} inputMode="numeric" defaultValue={v} /></div>)}
+      <div className="fld"><label htmlFor="ms-end">Ends</label><input id="ms-end" name="ends_on" type="date" required defaultValue={k.ends_on} /></div>
+      <div className="fld"><label htmlFor="ms-ce">Client approver's email</label><input id="ms-ce" name="client_email" type="email" defaultValue={k.client_email || ""} /><p className="hint">They get an email when creators are waiting, at most once an hour.</p></div>
+      <div className="fld"><label htmlFor="ms-b">Brief for creators</label><textarea id="ms-b" name="brief" rows={5} maxLength={4000} defaultValue={k.brief || ""} /></div><button className="btn plum">Save</button></form></Card>
     <Card><h2 style={{ marginTop: 0 }}>Messages</h2><p>{mail.ready ? "Email is on. Creators get updates and reminders." : `Email is not set up yet (missing ${mail.missing.join(", ")}). Messages wait in the outbox and go out once it is.`}</p><p className="hint">WhatsApp needs a verified Meta business account and approved templates before it can be connected.</p></Card>
   </>);
 }

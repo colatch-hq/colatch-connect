@@ -30,8 +30,8 @@ async function join(fd) {
     redirect(flashUrl(here, "err", msg));
   };
   const key = `massjoin:${clientIp()}`;
-  // A vendor's office can register many people from one connection, so the limit is generous.
-  if (await loginBlocked(key, 80)) keep("Too many registrations from this connection. Wait 15 minutes and try again.");
+  // Indian mobile networks put many phones behind one address, so the limit is high: it stops scripts, not crowds.
+  if (await loginBlocked(key, 400)) keep("Too many registrations from this connection. Wait 15 minutes and try again.");
   await recordLogin(key, false);
   let out;
   try { out = await register(token, { ...f, adult: fd.get("adult"), consent: fd.get("consent") }); }

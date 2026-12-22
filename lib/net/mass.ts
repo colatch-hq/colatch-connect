@@ -139,7 +139,22 @@ export const listCampaigns = async () => (await env.DB.prepare(
 
 export async function setStatus(id: string, status: string) {
   if (!['open', 'paused', 'closed'].includes(status)) fail('Unknown status.');
-  await env.DB.prepare('UPDATE mass_campaigns SET status = ? WHERE id = ?').bind(status, id).run();
+  await env.DB.prepare(`UPDATE mass_campaigns SET status = ?, closed_at = ${status === 'closed' ? 'now()' : 'NULL'} WHERE id = ?`).bind(status, id).run();
+}
+/** Vendor, client and creator links stop this many days after a campaign is closed. */
+export const LINK_DAYS = 30;
+const OPEN_LINK = `(k.closed_at IS NULL OR k.closed_at > now() - interval '${LINK_DAYS} days')`;
+const rupees = (v: unknown, what: string): number => { const n = whole(v || 0); return n == null ? fail(`${what} must be a whole rupee amount.`) : n * 100; };
+export async function saveSettings(id: string, f: Record<string, any>) {
+  const k = (await getCampaign(id)) || fail('That campaign no longer exists.');
+  const target = whole(f.target);
+  if (!target || target > 100_000) fail('Target must be between 1 and 1,00,000 creators.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.ends_on || '') || f.ends_on <= k.starts_on) fail('The end date must be after the start date.');
+  const email = f.client_email ? normEmail(f.client_email) || fail("The client's email does not look right.") : null;
+  const payout = rupees(f.payout, 'Payout');
+  if (payout !== Number(k.payout_paise) && (await env.DB.prepare('SELECT 1 AS x FROM mass_creators WHERE campaign_id = ? AND paid_at IS NOT NULL LIMIT 1').bind(id).first())) fail('Creators have already been paid, so the payout amount is fixed.');
+  await env.DB.prepare(`UPDATE mass_campaigns SET brief = ?, target = ?, weekly_target = ?, ends_on = ?, client_email = ?, payout_paise = ?, agency_fee_approved_paise = ?, agency_fee_completed_paise = ?, vendor_fee_approved_paise = ?, vendor_fee_completed_paise = ? WHERE id = ?`)
+    .bind(String(f.brief ?? '').trim().slice(0, 4000) || null, target, whole(f.weekly_target || 0) || 0, f.ends_on, email, payout, rupees(f.agency_a, 'Agency fee'), rupees(f.agency_c, 'Agency fee'), rupees(f.vendor_a, 'Vendor fee'), rupees(f.vendor_c, 'Vendor fee'), id).run();
 }
 export async function recordClearance(id: string, ref: unknown, by: string) {
   const r = text(ref, 300);
@@ -184,14 +199,14 @@ export async function rotateLink(campaignId: string, vendorId: string | null) {
 const goodToken = (t: unknown) => /^[\w-]{20,40}$/.test(String(t ?? ''));
 export const vendorByJoin = async (t: unknown) => (goodToken(t) ? env.DB.prepare(
   `SELECT v.id, v.code, v.name, v.active, k.id campaign_id, k.title, k.brief, k.status, k.needs_policy, k.needs_draft
-   FROM mass_vendors v JOIN mass_campaigns k ON k.id = v.campaign_id WHERE v.join_token = ?`).bind(t).first() : null);
+   FROM mass_vendors v JOIN mass_campaigns k ON k.id = v.campaign_id WHERE v.join_token = ? AND ${OPEN_LINK}`).bind(t).first() : null);
 export const vendorByPortal = async (t: unknown) => (goodToken(t) ? env.DB.prepare(
-  `SELECT v.*, k.title, k.status FROM mass_vendors v JOIN mass_campaigns k ON k.id = v.campaign_id WHERE v.portal_token = ? AND v.active = 1`).bind(t).first() : null);
+  `SELECT v.*, k.title, k.status FROM mass_vendors v JOIN mass_campaigns k ON k.id = v.campaign_id WHERE v.portal_token = ? AND v.active = 1 AND ${OPEN_LINK}`).bind(t).first() : null);
 export const campaignByClient = async (t: unknown) => (goodToken(t) ? env.DB.prepare(
-  "SELECT *, starts_on::text AS starts_on, ends_on::text AS ends_on FROM mass_campaigns WHERE client_token = ? AND status <> 'setup'").bind(t).first() : null);
+  `SELECT k.*, k.starts_on::text AS starts_on, k.ends_on::text AS ends_on FROM mass_campaigns k WHERE k.client_token = ? AND k.status <> 'setup' AND ${OPEN_LINK}`).bind(t).first() : null);
 export const creatorByToken = async (t: unknown) => (goodToken(t) ? env.DB.prepare(
   `SELECT m.*, k.title, k.brief, k.needs_policy, k.needs_draft, k.status campaign_status, ${STAGE_SQL} stage
-   FROM mass_creators m JOIN mass_campaigns k ON k.id = m.campaign_id WHERE m.token = ?`).bind(t).first() : null);
+   FROM mass_creators m JOIN mass_campaigns k ON k.id = m.campaign_id WHERE m.token = ? AND ${OPEN_LINK}`).bind(t).first() : null);
 
 // ------------------------------------------------------------------ registration
 /** Registers one creator on a vendor's link. Returns their private status token. Duplicates are refused and counted. */
@@ -237,7 +252,7 @@ export async function register(joinToken: string, f: Record<string, any>): Promi
 
 // ------------------------------------------------------------------ bulk steps
 type Actor = { kind: 'team' | 'client' | 'creator'; id: string };
-type Step = { set: string; where: string; needs?: 'reason'; locked?: boolean; mail?: Template; label: string; needsRef?: boolean };
+type Step = { set: string; where: string; needs?: 'reason'; locked?: boolean; mail?: Template; label: string; perm?: 'team' | 'finance' };
 const LIVE = "m.dropped_at IS NULL AND m.completed_at IS NULL AND m.review <> 'rejected' AND m.client IS DISTINCT FROM 'rejected'";
 export const TEAM_STEPS: Record<string, Step> = {
   send: { label: 'Profile OK, send to client', set: "review = 'ok', reviewed_at = now()", where: "m.review = 'new' AND m.dropped_at IS NULL" },
@@ -246,8 +261,15 @@ export const TEAM_STEPS: Record<string, Step> = {
   policy_failed: { label: 'Policy not issued', set: "policy = 'failed', policy_at = now()", where: `${LIVE} AND m.client = 'approved' AND k.needs_policy = 1 AND m.policy IN ('none','applied')`, locked: true },
   draft_ok: { label: 'Approve draft', set: "draft = 'approved', draft_note = NULL", where: `${LIVE} AND m.draft = 'submitted'`, mail: 'mass_draft_ok' },
   draft_changes: { label: 'Ask for changes', set: "draft = 'changes', draft_note = ?", where: `${LIVE} AND m.draft = 'submitted'`, needs: 'reason', mail: 'mass_changes' },
-  live_ok: { label: 'Live post is correct', set: 'live_ok_at = now()', where: `${LIVE} AND m.live_url IS NOT NULL AND m.live_ok_at IS NULL` },
+  live_ok: { label: 'Live post is correct and has the ad label', set: 'live_ok_at = now()', where: `${LIVE} AND m.live_url IS NOT NULL AND m.live_ok_at IS NULL` },
   live_bad: { label: 'Live link is wrong', set: 'live_url = NULL, live_at = NULL, draft_note = ?', where: `${LIVE} AND m.live_url IS NOT NULL AND m.live_ok_at IS NULL`, needs: 'reason', mail: 'mass_live_bad' },
+  // Putting mistakes right. The history keeps both the mistake and the correction.
+  undo_reject: { label: 'Undo our rejection', perm: 'team', set: "review = 'new', reviewed_at = NULL, reject_reason = NULL", where: "m.review = 'rejected' AND m.dropped_at IS NULL", needs: 'reason' },
+  undo_client: { label: 'Send back to the client to decide again', perm: 'team', set: "client = NULL, client_at = NULL, reject_reason = NULL, reviewed_at = now()", where: "m.client IS NOT NULL AND m.dropped_at IS NULL AND m.completed_at IS NULL AND m.policy IN ('none','failed') AND m.draft = 'none' AND m.live_url IS NULL", needs: 'reason' },
+  undo_drop: { label: 'Bring back into the campaign', perm: 'team', set: 'dropped_at = NULL, drop_reason = NULL', where: "m.dropped_at IS NOT NULL AND m.phone NOT LIKE 'deleted-%'", needs: 'reason' },
+  reel_down: { label: 'Reel was removed, ask for it again', set: 'live_url = NULL, live_at = NULL, live_ok_at = NULL, completed_at = NULL, draft_note = ?', where: 'm.completed_at IS NOT NULL AND m.paid_at IS NULL', needs: 'reason', mail: 'mass_live_bad' },
+  issue: { label: 'Report a problem after payment', set: 'issue = ?', where: 'm.paid_at IS NOT NULL', needs: 'reason' },
+  payout_back: { label: 'Bank returned the payout', perm: 'finance', set: 'paid_at = NULL, paid_ref = NULL', where: 'm.paid_at IS NOT NULL', needs: 'reason' },
   drop: { label: 'Dropped out', set: 'dropped_at = now(), drop_reason = ?', where: LIVE, needs: 'reason' },
 };
 const CLIENT_STEPS: Record<string, Step> = {
@@ -272,9 +294,11 @@ async function run(steps: Record<string, Step>, campaignId: string, name: string
   if (step.locked && lockedWhy(k)) fail(lockedWhy(k)!);
   const [sc, sv] = scopeSql(scope);
   const out = await env.DB.tx(async (t: any) => {
+    // A returned payout keeps its bank reference in the history, because the record itself is cleared.
+    if (name === 'payout_back') await t.prepare("INSERT INTO mass_events (campaign_id, creator_id, actor_kind, actor_id, action, note) SELECT m.campaign_id, m.id, 'team', ?, 'payout_was', m.paid_ref FROM mass_creators m WHERE m.campaign_id = ? AND m.id = ANY(?) AND m.paid_at IS NOT NULL").bind(actor.id, campaignId, arr(list)).run();
     const done = (await t.prepare(
       `UPDATE mass_creators m SET ${step.set}, moved_at = now() FROM mass_campaigns k WHERE k.id = m.campaign_id AND m.campaign_id = ? AND m.id = ANY(?) AND ${step.where}${sc} RETURNING m.id`
-    ).bind(...(step.needs ? [why] : []), campaignId, arr(list), ...sv).all()).results.map((r: any) => r.id);
+    ).bind(...(step.set.includes('?') ? [why] : []), campaignId, arr(list), ...sv).all()).results.map((r: any) => r.id);
     if (!done.length) return { done, completed: 0 };
     await log(t, campaignId, done, actor, name, why);
     const fin = (await t.prepare(COMPLETE).bind(campaignId, arr(done)).all()).results.map((r: any) => r.id);
@@ -290,10 +314,67 @@ const log = (t: any, campaignId: string, ids: string[], a: Actor, action: string
   'INSERT INTO mass_events (campaign_id, creator_id, actor_kind, actor_id, action, note) SELECT ?, x, ?, ?, ?, ? FROM unnest(?::text[]) x'
 ).bind(campaignId, a.kind, a.id, action, note, arr(ids)).run();
 
-export const teamStep = (campaignId: string, step: string, ids: string[], reason: unknown, me: { id: string; role: string }) =>
-  can(me.role, 'shortlist') ? run(TEAM_STEPS, campaignId, step, ids, reason, { kind: 'team', id: me.id }, scopeFor(me)) : fail('Your role can only view this.');
-export const clientStep = (campaignId: string, step: string, ids: string[], reason: unknown) =>
-  run(CLIENT_STEPS, campaignId, step, ids, reason, { kind: 'client', id: campaignId }, { all: true });
+export async function teamStep(campaignId: string, step: string, ids: string[], reason: unknown, me: { id: string; role: string }) {
+  const perm = (Object.prototype.hasOwnProperty.call(TEAM_STEPS, step) && TEAM_STEPS[step].perm) || 'shortlist';
+  if (!can(me.role, perm)) fail(perm === 'shortlist' ? 'Your role can only view this.' : perm === 'finance' ? 'Only finance can do this.' : 'Ask an owner or admin to do this.');
+  const r = await run(TEAM_STEPS, campaignId, step, ids, reason, { kind: 'team', id: me.id }, scopeFor(me));
+  if (r.changed && (step === 'send' || step === 'undo_client')) await tellClient(campaignId);
+  return r;
+}
+/** The approver's name is kept with every decision: the client's written approval is what fees are based on. */
+export async function clientStep(campaignId: string, step: string, ids: string[], reason: unknown, approver: unknown) {
+  const who = text(approver, 80);
+  if (!who || who.length < 3) return fail('Write your full name first. It is saved with your decision.');
+  return run(CLIENT_STEPS, campaignId, step, ids, reason, { kind: 'client', id: who }, { all: true });
+}
+/** Tells the client a batch is waiting, at most once an hour. */
+async function tellClient(campaignId: string) {
+  await env.DB.prepare(`INSERT INTO notifications (channel, to_kind, to_id, to_address, template, payload, dedupe_key, status)
+    SELECT 'email', 'brand', k.id, k.client_email, 'mass_client', jsonb_build_object('title', k.title, 'token', k.client_token), 'mass:' || k.id || ':client:' || to_char(now(), 'YYYY-MM-DD-HH24'), 'queued'
+    FROM mass_campaigns k WHERE k.id = ? AND k.client_email IS NOT NULL ON CONFLICT (dedupe_key) DO NOTHING`).bind(campaignId).run();
+}
+
+// ------------------------------------------------------------------ one creator: corrections, leaving, deletion
+/** Fixes a mistyped mobile, email or handle, then sends the creator their private link again. */
+export async function fixContact(campaignId: string, id: string, f: Record<string, any>, me: { id: string; role: string }) {
+  if (!can(me.role, 'shortlist')) fail('Your role can only view this.');
+  const m = (await getCreator(campaignId, id, scopeFor(me))) || fail('That creator is not one of yours.');
+  if (String(m.phone).startsWith('deleted-')) fail('This creator asked for their details to be deleted.');
+  const phone = normPhone(f.phone) || fail('Add a 10-digit Indian mobile number.');
+  const email = normEmail(f.email) || fail('Add a valid email address.');
+  const handle = normProfile(m.platform, f.handle) || fail('Add the profile handle or profile link.');
+  if (handle !== m.handle && m.client) fail('The client has already decided on this profile, so the handle is fixed. An admin can send it back to the client first.');
+  const changed = [phone !== m.phone && 'mobile', email !== m.email && 'email', handle !== m.handle && 'handle'].filter(Boolean).join(', ');
+  try {
+    await env.DB.prepare('UPDATE mass_creators SET phone = ?, email = ?, handle = ? WHERE id = ?').bind(phone, email, handle, id).run();
+  } catch (e: any) {
+    if (e?.code === '23505') fail('Another creator in this campaign already has that mobile, email or handle.');
+    throw e;
+  }
+  await log(env.DB, campaignId, [id], { kind: 'team', id: me.id }, 'link_sent', changed ? `Corrected: ${changed}` : null);
+  await queue([id], 'mass_registered', `again:${Date.now()}`);
+}
+/** The creator leaves by themselves, any time before their post is completed. */
+export async function leave(token: string) {
+  const m = (await creatorByToken(token)) || fail('That link does not work any more.');
+  const r = await env.DB.prepare(`UPDATE mass_creators m SET dropped_at = now(), drop_reason = 'Left the campaign', moved_at = now() WHERE m.id = ? AND ${LIVE}`).bind(m.id).run();
+  if (!r.meta.changes) fail('You can no longer leave from here. Write to marketing@colatch.com with your ID.');
+  await log(env.DB, m.campaign_id, [m.id], { kind: 'creator', id: m.id }, 'left', null);
+}
+/** Deletes a person's details on request. Payment records have to be kept, so completed and paid creators are refused here. */
+export async function eraseCreator(campaignId: string, id: string, me: { id: string; role: string }) {
+  if (!can(me.role, 'team')) fail('Ask an owner or admin to do this.');
+  await env.DB.tx(async (t: any) => {
+    const gone = `deleted-${id}`;
+    const r = await t.prepare(`UPDATE mass_creators SET name = 'Deleted', phone = ?, email = ?, handle = ?, token = ?, followers = NULL, category = NULL, city = NULL, state = NULL, language = NULL,
+      draft_url = NULL, live_url = NULL, draft_note = NULL, policy_ref = NULL, dropped_at = COALESCE(dropped_at, now()), drop_reason = 'Details deleted on request', moved_at = now()
+      WHERE id = ? AND campaign_id = ? AND completed_at IS NULL AND paid_at IS NULL`).bind(gone, gone, gone, newToken(), id, campaignId).run();
+    if (!r.meta.changes) fail('This creator is completed or paid, so accounting records must be kept. Check with your lawyer what can be deleted.');
+    await t.prepare('DELETE FROM notifications WHERE to_id = ?').bind(id).run();
+    await t.prepare('UPDATE mass_events SET note = NULL WHERE creator_id = ?').bind(id).run();
+    await log(t, campaignId, [id], { kind: 'team', id: me.id }, 'erased', null);
+  });
+}
 
 // ------------------------------------------------------------------ what the creator sends
 export async function sendDraft(token: string, url: unknown) {
@@ -354,15 +435,47 @@ export async function policiesIssued(campaignId: string, raw: unknown, me: { id:
   if (done.length) await queue(done, 'mass_next', `policy:${Date.now()}`);
   return { changed: done.length, skipped: pairs.length - done.length, bad };
 }
-export async function addFunds(campaignId: string, rupees: unknown, bankRef: unknown, me: { id: string; role: string }) {
+export async function addFunds(campaignId: string, rupees: unknown, bankRef: unknown, me: { id: string; role: string }, kind: 'in' | 'refund' = 'in') {
   if (!can(me.role, 'finance')) fail('Only finance can record money.');
   const n = whole(rupees);
-  if (!n) fail('Add the amount received in whole rupees.');
+  if (!n) fail('Add the amount in whole rupees.');
   const ref = text(bankRef, 60);
   if (!ref || ref.length < 4) fail('Add the bank reference (UTR).');
-  const r = await env.DB.prepare('INSERT INTO mass_funds (id, campaign_id, amount_paise, bank_ref, recorded_by) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING')
-    .bind(crypto.randomUUID(), campaignId, n! * 100, ref!.toUpperCase(), me.id).run();
-  if (!r.meta.changes) fail('That bank reference is already recorded.');
+  await env.DB.tx(async (t: any) => {
+    const k = (await t.prepare('SELECT * FROM mass_campaigns WHERE id = ? FOR UPDATE').bind(campaignId).first()) || fail('That campaign no longer exists.');
+    const r = await t.prepare('INSERT INTO mass_funds (id, campaign_id, amount_paise, bank_ref, recorded_by, kind) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING')
+      .bind(crypto.randomUUID(), campaignId, n! * 100, ref!.toUpperCase(), me.id, kind).run();
+    if (!r.meta.changes) fail('That bank reference is already recorded.');
+    if ((await money(k, t)).balance < 0) fail('Not saved. That refund is more than the money left in this campaign.');
+  });
+}
+const APPROVED = "COUNT(m.id) FILTER (WHERE m.client = 'approved' AND m.dropped_at IS NULL)";
+/** What each vendor has earned, been paid and is owed. Dropped creators don't count. */
+export async function vendorMoney(k: any) {
+  const rows = (await env.DB.prepare(`SELECT v.id, v.code, v.name, ${APPROVED} approved, COUNT(m.completed_at) completed,
+      (SELECT COALESCE(SUM(p.amount_paise),0) FROM mass_vendor_payments p WHERE p.vendor_id = v.id) paid
+    FROM mass_vendors v LEFT JOIN mass_creators m ON m.vendor_id = v.id WHERE v.campaign_id = ? GROUP BY v.id ORDER BY v.code`).bind(k.id).all()).results;
+  return rows.map((r: any) => {
+    const earned = Number(r.approved) * Number(k.vendor_fee_approved_paise) + Number(r.completed) * Number(k.vendor_fee_completed_paise);
+    return { ...r, earned, paid: Number(r.paid), due: earned - Number(r.paid) };
+  });
+}
+export async function payVendor(campaignId: string, f: Record<string, any>, me: { id: string; role: string }) {
+  if (!can(me.role, 'finance')) fail('Only finance can record payments.');
+  const n = whole(f.amount), ref = text(f.bank_ref, 60), inv = text(f.invoice_no, 60);
+  if (!n) fail('Add the amount in whole rupees.');
+  if (!ref || ref.length < 4) fail('Add the bank reference (UTR).');
+  if (!inv) fail("Add the vendor's invoice number.");
+  await env.DB.tx(async (t: any) => {
+    const k = (await t.prepare('SELECT * FROM mass_campaigns WHERE id = ? FOR UPDATE').bind(campaignId).first()) || fail('That campaign no longer exists.');
+    const v = (await t.prepare(`SELECT v.id, ${APPROVED} approved, COUNT(m.completed_at) completed FROM mass_vendors v LEFT JOIN mass_creators m ON m.vendor_id = v.id WHERE v.id = ? AND v.campaign_id = ? GROUP BY v.id`).bind(String(f.vendor || ''), campaignId).first()) || fail('Pick a vendor.');
+    const r = await t.prepare('INSERT INTO mass_vendor_payments (id, campaign_id, vendor_id, amount_paise, invoice_no, bank_ref, recorded_by) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING')
+      .bind(crypto.randomUUID(), campaignId, v.id, n! * 100, inv!.toUpperCase(), ref!.toUpperCase(), me.id).run();
+    if (!r.meta.changes) fail('That invoice number or bank reference is already recorded.');
+    const paid = Number((await t.prepare('SELECT SUM(amount_paise) n FROM mass_vendor_payments WHERE vendor_id = ?').bind(v.id).first()).n);
+    const earned = Number(v.approved) * Number(k.vendor_fee_approved_paise) + Number(v.completed) * Number(k.vendor_fee_completed_paise);
+    if (paid > earned) fail(`Not saved. This vendor has earned ₹${Math.round(earned / 100).toLocaleString('en-IN')} in all, and this would take their payments to ₹${Math.round(paid / 100).toLocaleString('en-IN')}.`);
+  });
 }
 /** Records payouts already made by the bank. All or nothing on the money check: never past what the client sent. */
 export async function recordPayouts(campaignId: string, raw: unknown, me: { id: string; role: string }) {
@@ -391,7 +504,7 @@ export async function recordPayouts(campaignId: string, raw: unknown, me: { id: 
   }
 }
 export async function money(k: any, t: any = env.DB) {
-  const r = await t.prepare(`SELECT (SELECT COALESCE(SUM(amount_paise),0) FROM mass_funds WHERE campaign_id = ?) received,
+  const r = await t.prepare(`SELECT (SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END),0) FROM mass_funds WHERE campaign_id = ?) received,
     (SELECT COUNT(*) FROM mass_creators WHERE campaign_id = ? AND paid_at IS NOT NULL) paid,
     (SELECT COUNT(*) FROM mass_creators WHERE campaign_id = ? AND completed_at IS NOT NULL AND paid_at IS NULL) due`).bind(k.id, k.id, k.id).first();
   const each = Number(k.payout_paise);
@@ -497,6 +610,8 @@ export async function massReminders(ms = 20_000): Promise<string> {
        AND (SELECT COUNT(*) FROM notifications n WHERE n.to_id = q.id AND n.template = 'mass_reminder') < 4
      ON CONFLICT (dedupe_key) DO NOTHING`
   ).run();
+  // An email that failed (provider down, for example) is tried again, up to 3 times in 3 days.
+  await env.DB.prepare("UPDATE notifications SET status = 'queued' WHERE status = 'failed' AND template LIKE 'mass\\_%' AND attempts < 3 AND created_at > now() - interval '3 days'").run();
   const sent = await flushQueue(ms);
   return `${r.meta.changes} reminders queued, ${sent} emails sent`;
 }

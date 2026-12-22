@@ -19,7 +19,7 @@ export type Template =
   | 'reminder_brand_unpaid' | 'reminder_brand_unpaid_team' | 'reminder_draft_due' | 'reminder_post_due' | 'reminder_payout_stuck'
   | 'usage_expiring' | 'usage_expired'
   // Mass campaigns (lib/net/mass.ts)
-  | 'mass_registered' | 'mass_approved' | 'mass_rejected' | 'mass_next' | 'mass_changes' | 'mass_draft_ok' | 'mass_live_bad' | 'mass_paid' | 'mass_reminder';
+  | 'mass_registered' | 'mass_approved' | 'mass_rejected' | 'mass_next' | 'mass_changes' | 'mass_draft_ok' | 'mass_live_bad' | 'mass_paid' | 'mass_reminder' | 'mass_client';
 
 type Rendered = { subject: string; text: string };
 
@@ -71,6 +71,7 @@ export function render(t: Template, p: Record<string, any>): Rendered {
     case 'mass_draft_ok': return { subject: `Draft approved: ${p.title}`, text: `Hi ${p.name},\n\nYour draft for "${p.title}" is approved. Post it with a clear paid partnership or #ad label, then send the live link: ${u(`/mc/me/${p.token}`)}${sign}` };
     case 'mass_live_bad': return { subject: `Please check your live link: ${p.title}`, text: `Hi ${p.name},\n\nWe couldn't accept the live link for "${p.title}":\n\n${p.note || ''}\n\nSend it again: ${u(`/mc/me/${p.token}`)}${sign}` };
     case 'mass_paid': return { subject: `Payment sent: ${p.title}`, text: `Hi ${p.name},\n\nYour payment for "${p.title}" has been sent. Details: ${u(`/mc/me/${p.token}`)}${sign}` };
+    case 'mass_client': return { subject: `Creators waiting for your approval: ${p.title}`, text: `Hi,\n\nNew creators for "${p.title}" are ready for you to approve or reject: ${u(`/mc/client/${p.token}`)}\n\nThis link is private. Please don't forward it.${sign}` };
     case 'mass_reminder': return { subject: `Reminder: ${p.title}`, text: `Hi ${p.name},\n\nWe're waiting for your ${p.stage === 'post' ? 'live post link' : 'draft'} for "${p.title}". Send it here: ${u(`/mc/me/${p.token}`)}\n\nCan't take part any more? Reply to this email and we'll stop the reminders.${sign}` };
     case 'usage_expiring': return { subject: `Usage rights end in ${p.days} day${Number(p.days) === 1 ? '' : 's'}: ${p.title}`, text: `${p.team ? '' : `Hi ${p.name || 'there'},\n\n`}The usage rights for ${p.creator}'s content on "${p.title}" end on ${p.expires}${p.channels ? ` (${p.channels})` : ''}. After that date the content should come down from paid and owned channels, unless the rights are extended.\n\n${p.team ? `Deal: ${u(`/team/deals/${p.dealId}`)}` : `To extend, reply to this email. Your campaign: ${u(`/shortlist/${p.token}`)}${sign}`}` };
     case 'usage_expired': return { subject: `Usage rights ended: ${p.title}`, text: `${p.team ? '' : `Hi ${p.name || 'there'},\n\n`}The usage rights for ${p.creator}'s content on "${p.title}" ended on ${p.expires}${p.channels ? ` (${p.channels})` : ''}. Please take the content down from ads and owned channels, or ask us to extend the rights.\n\n${p.team ? `Deal: ${u(`/team/deals/${p.dealId}`)}` : `Your campaign: ${u(`/shortlist/${p.token}`)}${sign}`}` };
