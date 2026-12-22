@@ -34,7 +34,7 @@ test("a rate limit stops the run and loses nobody", async () => {
 test("photos are copied, numbers refreshed, the team's name and city kept; private accounts noted; nothing looked up twice", async () => {
   mode = "ok"; calls = [];
   const r = await P.syncPhotos(20000, "ph_"); assert.deepEqual([r.done, r.missing, r.left, r.stopped], [2, 1, 0, null]);
-  assert.equal(calls.length, 3); assert.equal(calls[0], "ph_big");
+  assert.deepEqual([...calls].sort(), ["ph_big", "ph_mid", "ph_private"]); // four run at once, so the order they start in can vary
   const b = await row("ph_big");
   assert.equal(b.profile_pic, "https://x.public.blob.vercel-storage.com/creators/p.jpg"); assert.equal(b.followers, 1234); assert.equal(b.name, "Team name"); assert.equal(b.city, "Surat");
   const p = await row("ph_private"); assert.equal(p.profile_pic, null); assert.match(p.ig_note, /Private/); assert.equal(p.followers, 100);
