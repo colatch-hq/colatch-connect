@@ -36,6 +36,7 @@ export default async function Page({ searchParams }) {
         <div className="fld"><label htmlFor="mk-pay">Payout per creator (₹)</label><input id="mk-pay" name="payout" inputMode="numeric" placeholder="0" /></div>
         <div>
           <label className="mc-check"><input type="checkbox" name="needs_draft" defaultChecked /> <span>Check a draft before posting</span></label>
+          <label className="mc-check"><input type="checkbox" name="needs_insurer" /> <span>The insurer must approve each draft too</span></label>
           <label className="mc-check"><input type="checkbox" name="needs_policy" /> <span>Includes an insurance policy step. Policy and payout stay locked until written clearance is recorded.</span></label>
         </div>
         <button className="btn-foil">Create campaign</button>

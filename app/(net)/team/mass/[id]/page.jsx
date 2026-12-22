@@ -111,12 +111,12 @@ export default async function Page({ params, searchParams }) {
 }
 
 async function Overview({ k, scope, path }) {
-  const [c, p, vs, net] = await Promise.all([M.stageCounts(k.id, scope), M.pace(k, scope), M.vendorBoard(k.id, scope), scope.all ? env.DB.prepare("SELECT COUNT(*) n, COUNT(*) FILTER (WHERE network_at IS NOT NULL) net FROM mass_creators WHERE campaign_id = ? AND phone NOT LIKE 'deleted-%'").bind(k.id).first() : null]);
+  const [f, c, p, vs, net] = await Promise.all([M.funnel(k.id, scope), M.stageCounts(k.id, scope), M.pace(k, scope), M.vendorBoard(k.id, scope), scope.all ? env.DB.prepare("SELECT COUNT(*) n, COUNT(*) FILTER (WHERE network_at IS NOT NULL) net FROM mass_creators WHERE campaign_id = ? AND phone NOT LIKE 'deleted-%'").bind(k.id).first() : null]);
   const target = scope.all ? Number(k.target) : vs.reduce((a, v) => a + Number(v.target), 0);
   const left = Math.max(0, target - p.completed);
   const need = p.daysLeft ? Math.ceil((left / p.daysLeft) * 7) : left;
   const pct = target ? Math.min(100, (p.completed / target) * 100) : 0;
-  const flow = M.STAGES.filter((s) => (s !== "policy" || Number(k.needs_policy)) && (!["draft", "draft_check"].includes(s) || Number(k.needs_draft)));
+  const flow = M.STAGES.filter((s) => (s !== "policy" || Number(k.needs_policy)) && (!["draft", "draft_check"].includes(s) || Number(k.needs_draft)) && (s !== "insurer" || Number(k.needs_insurer)));
   const managers = Object.values(vs.reduce((o, v) => {
     const key = v.manager_id || "-";
     o[key] ||= { id: key, name: v.manager_id ? v.manager_name || v.manager_email : "No manager yet", vendors: 0, target: 0, registered: 0, approved: 0, completed: 0 };
@@ -138,6 +138,13 @@ async function Overview({ k, scope, path }) {
     <Section title="Where everyone is" sub="Tap a stage to work on it.">
       <ul className="mc-flow">{flow.map((s) => <li key={s}><a href={`${path}?tab=creators&stage=${s}`}><b>{n(c[s])}</b><span>{M.STAGE_LABEL[s]}</span></a></li>)}</ul>
     </Section>
+    {f.registered > 0 && <Section title="How it's moving" sub="Days are the middle value, so a few stuck people don't hide the normal pace.">
+      <DataTable caption="Conversion" rows={[["Profile passed our check", f.eligible, f.registered, f.d_check, "registering"], ["Approved by the client", f.approved, f.eligible, f.d_client, "our check"], ...(Number(k.needs_policy) ? [["Policy issued", f.issued, f.approved, f.d_policy, "client approval"]] : []), ["Posted", f.posted, Number(k.needs_policy) ? f.issued : f.approved, f.d_live, "client approval"], ["Completed", f.completed, f.posted, f.d_all, "registering"]].map(([label, a, b, d, from]) => ({ label, a, b, d, from }))} columns={[
+        { key: "label", label: "Step" }, { key: "a", label: "Creators", num: true, render: (r) => (r.a == null ? "—" : n(r.a)) },
+        { key: "rate", label: "Of the step before", num: true, primary: true, render: (r) => (r.b ? `${Math.round((r.a / r.b) * 100)}%` : "—") },
+        { key: "d", label: "Typical days", num: true, render: (r) => (r.d == null ? "—" : <span title={`Counted from ${r.from}`}>{r.d < 10 ? r.d.toFixed(1) : Math.round(r.d)}</span>) }, { key: "from", label: "Counted from" }]} />
+      <p className="hint">{Number(k.needs_draft) ? f.drafts ? `${Math.round((f.firstTime / f.drafts) * 100)}% of approved drafts were right the first time. ` : "No drafts approved yet. " : ""}{Math.round((f.rejected / f.registered) * 100)}% rejected, {Math.round((f.dropped / f.registered) * 100)}% dropped out.{f.needMore != null && scope.all ? ` At this rate, about ${n(f.needMore)} more registrations are needed to reach the target.` : ""}</p>
+    </Section>}
     {scope.all && <Section title="By manager">
       <DataTable caption="By manager" rows={managers} empty={{ title: "No vendors yet." }} columns={[
         { key: "name", label: "Manager", render: (m) => <Cell title={m.name} sub={`${m.vendors} vendor${m.vendors === 1 ? "" : "s"}`} /> },
@@ -180,7 +187,7 @@ async function Creators({ k, me, scope, sp, path, Hidden, lock }) {
   const [p, c, vs] = await Promise.all([M.listCreators(k.id, scope, { ...o, page: sp?.page, size: 100 }), M.stageCounts(k.id, scope), M.vendorBoard(k.id, scope)]);
   const edit = (can(me.role, "shortlist") || can(me.role, "finance")) && k.status !== "closed";
   // Only the actions that make sense for the chosen stage are offered.
-  const FOR = { check: ["send", "reject", "drop"], client: ["drop"], policy: lock ? ["drop"] : ["policy_applied", "policy_failed", "drop"], draft: ["drop"], draft_check: ["draft_ok", "draft_changes", "drop"], post: ["drop"], live_check: ["live_ok", "live_bad", "drop"],
+  const FOR = { check: ["send", "reject", "drop"], client: ["drop"], policy: lock ? ["drop"] : ["policy_applied", "policy_failed", "drop"], draft: ["drop"], draft_check: ["draft_ok", "draft_changes", "drop"], insurer: ["insurer_ok", "insurer_changes", "drop"], post: ["drop"], live_check: ["live_ok", "live_bad", "drop"],
     completed: ["reel_down"], paid: ["issue", "payout_back"], rejected: ["undo_client", "undo_reject"], dropped: ["undo_drop"] };
   for (const s of ["policy", "draft", "post"]) FOR[s].push("undo_client");
   const steps = (o.stage ? FOR[o.stage] || [] : []).filter((s) => can(me.role, M.TEAM_STEPS[s].perm || "shortlist"));

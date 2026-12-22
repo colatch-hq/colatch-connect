@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { PageHeader, Card, EmptyState } from "@/components/ui";
 import { NETWORK_TEXT } from "@/lib/net/network";
 import { MassStyle } from "@/components/mass/parts";
-import { vendorByJoin, register, MassError, PLATFORMS, CATEGORIES } from "@/lib/net/mass";
+import { vendorByJoin, register, MassError, PLATFORMS, CATEGORIES, CONTACT_BY } from "@/lib/net/mass";
 import { sendSoon } from "@/lib/net/massSend";
 import { loginBlocked, recordLogin, logError } from "@/lib/net/security";
 import { clientIp } from "../../../reset/_lib";
@@ -17,7 +17,7 @@ export async function generateMetadata({ params }) {
   return { title: `Register: ${v.title}`, robots: { index: false, follow: false } };
 }
 
-const FIELDS = ["name", "phone", "email", "platform", "handle", "followers", "category", "city", "state", "language"];
+const FIELDS = ["name", "phone", "email", "platform", "handle", "followers", "category", "city", "state", "language", "contact_by", "audience_place"];
 const KEEP = "mc_form";
 
 async function join(fd) {
@@ -77,6 +77,9 @@ export default async function Page({ params, searchParams }) {
             {input("city", "City", { required: true, autoComplete: "address-level2" })}
             {input("state", "State", { autoComplete: "address-level1" })}
             {input("language", "Language you post in")}
+            {input("audience_place", "Where most of your followers are", { placeholder: "Gujarat, Mumbai" }, "Optional. City or state is enough.")}
+            <div className="fld"><label htmlFor="mc-contact">Best way to reach you</label>
+              <select id="mc-contact" name="contact_by" defaultValue={was.contact_by || "WhatsApp"}>{CONTACT_BY.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div>
               <label className="mc-check"><input type="checkbox" name="adult" required /> <span>I am 18 or older and these details are correct.</span></label>
               <label className="mc-check"><input type="checkbox" name="consent" required /> <span>I agree that Colatch may use these details to run this campaign, contact me about it, and share my public profile, city and follower count with the client for approval. I can ask Colatch to delete my details at marketing@colatch.com.</span></label>
