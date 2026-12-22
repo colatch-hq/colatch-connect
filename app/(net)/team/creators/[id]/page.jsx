@@ -13,6 +13,7 @@ import { formatAudience, audienceSourceLabel, audienceSummary } from "@/lib/net/
 import { findSimilar } from "@/lib/net/lookalike";
 import { AudienceBars, PlatformList } from "../../../_ui/CreatorProfileFields";
 import { inrShort } from "@/lib/net/dashboard";
+import { campaignRecord } from "@/lib/net/network";
 import { Crumbs, DataTable, Grid, Section, Card, AsideCard, Pill, Avatar } from "@/components/ui";
 import { profileUrl } from "@/lib/net/discovery";
 
@@ -114,7 +115,7 @@ export default async function Page({ params, searchParams }) {
   const esc = (s) => String(s).replace(/</g, "&lt;");
   const hidden = (a) => <><input type="hidden" name="id" value={id} /><input type="hidden" name="action" value={a} /></>;
   const aud = formatAudience(c.audience);
-  const platforms = await creatorPlatforms(env, id);
+  const [platforms, record] = await Promise.all([creatorPlatforms(env, id), campaignRecord(id).catch(() => [])]);
   const canEdit = can(me.role, "shortlist");
   // Private shipping address for product seeding: shown to team members who run deals, never to brands.
   const address = canEdit ? await env.DB.prepare("SELECT name, line1, line2, city, state, pincode, phone, updated_at FROM creator_addresses WHERE creator_id = ?").bind(id).first().catch(() => null) : null;
@@ -233,6 +234,13 @@ export default async function Page({ params, searchParams }) {
           <DataTable caption="Deals" columns={dealCols} rows={deals} rowHref={(d) => `/team/deals/${d.id}`}
             empty={{ title: "No deals yet.", body: canEdit ? "Add one with Add to CRM, or create it from a campaign shortlist." : "Deals with this creator show here." }} />
         </Section>
+
+        {record.length > 0 && <Section id="record" title="Campaign record" sub={`${record.filter((r) => r.completed_at).length} of ${record.length} completed${c.network_at ? " · in the Colatch creator network" : ""}`}>
+          <DataTable caption="Campaign record" rows={record} rowHref={(r) => `/team/mass/${r.campaign_id}/creator/${r.id}`} columns={[
+            { key: "title", label: "Campaign", render: (r) => <>{r.title}{r.client ? <span className="hint"> · {r.client}</span> : null}</> },
+            { key: "state", label: "Result", render: (r) => <Pill tone={r.issue ? "bad" : r.completed_at ? "done" : undefined}>{r.issue ? "Problem reported" : r.paid_at ? "Completed and paid" : r.completed_at ? "Completed" : r.dropped_at ? "Dropped out" : r.decision === "rejected" ? "Not selected" : "In progress"}</Pill> },
+            { key: "when", label: "Joined", render: (r) => day(r.created_at) }]} />
+        </Section>}
 
         <Section id="applications" title="Applications">
           <DataTable caption="Applications" columns={appCols} rows={apps} rowHref={(a) => `/team/campaigns/${a.cid}`}

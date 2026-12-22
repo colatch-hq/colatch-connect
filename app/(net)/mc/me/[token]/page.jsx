@@ -5,6 +5,7 @@ import Flash, { flashUrl } from "../../../_ui/flash";
 import { PageHeader, Card } from "@/components/ui";
 import { MassStyle } from "@/components/mass/parts";
 import { creatorByToken, sendDraft, sendLive, leave, MassError, CREATOR_STATUS } from "@/lib/net/mass";
+import { setNetwork, NETWORK_TEXT } from "@/lib/net/network";
 import { logError } from "@/lib/net/security";
 import { safeUrl } from "@/lib/net/guard";
 
@@ -33,6 +34,19 @@ async function leaveNow(fd) {
   try { await leave(token); }
   catch (e) { if (!(e instanceof MassError)) await logError("mass.leave", e); redirect(flashUrl(here, "err", e instanceof MassError ? e.message : "Something went wrong. Try again.")); }
   redirect(flashUrl(here, "ok", "You have left the campaign. We won't send you any more reminders."));
+}
+
+async function network(fd) {
+  "use server";
+  const token = String(fd.get("t") ?? "");
+  const here = `/mc/me/${encodeURIComponent(token)}`;
+  const m = await creatorByToken(token);
+  if (!m) redirect(here);
+  const join = fd.get("join") === "1";
+  if (join && fd.get("agree") !== "yes") redirect(flashUrl(here, "err", "Tick the box if you want to join."));
+  try { await setNetwork(m, join); }
+  catch (e) { await logError("mass.network", e); redirect(flashUrl(here, "err", "Something went wrong and nothing was changed. Try again.")); }
+  redirect(flashUrl(here, "ok", join ? "You're in the Colatch creator network. We'll contact you about future paid work." : "You've left the network. This campaign is not affected."));
 }
 
 export default async function Page({ params, searchParams }) {
@@ -69,6 +83,11 @@ export default async function Page({ params, searchParams }) {
       </Card>}
       {m.live_url && safeUrl(m.live_url) && <p><a className="link" href={safeUrl(m.live_url)} target="_blank" rel="noopener noreferrer nofollow">Open your live post</a></p>}
       {m.brief && !over && <Card><h2 style={{ marginTop: 0 }}>Campaign brief</h2><p className="mc-pre">{m.brief}</p></Card>}
+      <Card><h2 style={{ marginTop: 0 }}>Colatch creator network</h2>
+        <form action={network} className="mc-form"><input type="hidden" name="t" value={params.token} /><input type="hidden" name="join" value={m.network_at ? "0" : "1"} />
+          {m.network_at ? <><p style={{ margin: 0 }}><b>You're in.</b> Colatch can contact you about future paid work and show your public profile to brands.</p><button className="btn">Leave the network</button></>
+            : <><label className="mc-check"><input type="checkbox" name="agree" value="yes" required /> <span>{NETWORK_TEXT}</span></label><button className="btn">Join the network</button></>}
+        </form></Card>
       {!over && !["completed", "paid"].includes(m.stage) && <details><summary>Leave this campaign</summary>
         <form action={leaveNow} className="mc-form" style={{ marginTop: 12 }}><input type="hidden" name="t" value={params.token} /><p style={{ margin: 0 }}>You won't be able to rejoin by yourself.</p><button className="btn">Yes, leave the campaign</button></form></details>}
       <p className="hint">This page is private. Don't share the link. For questions, or to have your details deleted, write to marketing@colatch.com with your ID.</p>

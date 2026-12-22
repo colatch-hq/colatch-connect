@@ -103,7 +103,7 @@ export default async function Page({ params, searchParams }) {
 }
 
 async function Overview({ k, scope, path }) {
-  const [c, p, vs] = await Promise.all([M.stageCounts(k.id, scope), M.pace(k, scope), M.vendorBoard(k.id, scope)]);
+  const [c, p, vs, net] = await Promise.all([M.stageCounts(k.id, scope), M.pace(k, scope), M.vendorBoard(k.id, scope), scope.all ? env.DB.prepare("SELECT COUNT(*) n, COUNT(*) FILTER (WHERE network_at IS NOT NULL) net FROM mass_creators WHERE campaign_id = ? AND phone NOT LIKE 'deleted-%'").bind(k.id).first() : null]);
   const target = scope.all ? Number(k.target) : vs.reduce((a, v) => a + Number(v.target), 0);
   const left = Math.max(0, target - p.completed);
   const need = p.daysLeft ? Math.ceil((left / p.daysLeft) * 7) : left;
@@ -123,6 +123,7 @@ async function Overview({ k, scope, path }) {
       { label: "Needed per week", value: need, foot: `${p.daysLeft} days left` },
       { label: "At this pace", ...(left === 0 ? { value: "Done" } : p.week ? { value: Math.ceil(left / p.week), unit: "weeks", foot: "until the target" } : { empty: "No completions yet" }) },
     ]} />
+    {net && Number(net.n) > 0 && <p className="hint" style={{ margin: 0 }}><b>{n(net.net)}</b> of {n(net.n)} creators also joined the Colatch creator network. <a className="link" href="/team/creators?net=1">See the network</a></p>}
     <Card><div className="mc-bar" role="img" aria-label={`${pct.toFixed(1)}% complete`}><i style={{ width: `${pct}%` }} /></div>
       <span className="hint">{pct.toFixed(1)}% complete · {n(p.registered)} registered</span></Card>
     {(p.slowCheck > 0 || p.slowClient > 0) && <InlineState label="Waiting more than 24 hours">{[p.slowCheck && `${people(p.slowCheck)} for a Colatch check`, p.slowClient && `${people(p.slowClient)} for the client`].filter(Boolean).join(", ")}.</InlineState>}

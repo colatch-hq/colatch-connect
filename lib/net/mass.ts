@@ -15,6 +15,8 @@ import { can } from './security';
 import { newToken } from './tokens';
 import { httpUrl } from './creators';
 import { emailConfig, attempt, type Template } from './notify';
+import { linkNetwork, dropProfile, NETWORK_VERSION } from './network';
+import { logError } from './security';
 
 export class MassError extends Error {}
 const fail = (m: string): never => { throw new MassError(m); };
@@ -239,10 +241,11 @@ export async function register(joinToken: string, f: Record<string, any>): Promi
     }
     const r = `CR-${String(Number(k.next_ref) - 1).padStart(5, '0')}`;
     await t.prepare(
-      `INSERT INTO mass_creators (id, campaign_id, vendor_id, ref, token, name, phone, email, platform, handle, followers, category, city, state, language, consent_version)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-    ).bind(id, v.campaign_id, v.id, r, token, name, phone, email, platform, handle, followers, category, city, text(f.state, 80), text(f.language, 80), CONSENT_VERSION).run();
+      `INSERT INTO mass_creators (id, campaign_id, vendor_id, ref, token, name, phone, email, platform, handle, followers, category, city, state, language, consent_version, network_at, network_version)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? = 1 THEN now() END,?)`
+    ).bind(id, v.campaign_id, v.id, r, token, name, phone, email, platform, handle, followers, category, city, text(f.state, 80), text(f.language, 80), CONSENT_VERSION, f.network ? 1 : 0, f.network ? NETWORK_VERSION : null).run();
     await t.prepare("INSERT INTO mass_events (campaign_id, creator_id, actor_kind, action) VALUES (?,?,'creator','registered')").bind(v.campaign_id, id).run();
+    if (f.network) await t.prepare("INSERT INTO mass_events (campaign_id, creator_id, actor_kind, action) VALUES (?,?,'creator','network_joined')").bind(v.campaign_id, id).run();
     return r;
   });
   if (!ref) return fail('This profile, mobile number or email is already registered for this campaign.');
@@ -319,6 +322,8 @@ export async function teamStep(campaignId: string, step: string, ids: string[], 
   if (!can(me.role, perm)) fail(perm === 'shortlist' ? 'Your role can only view this.' : perm === 'finance' ? 'Only finance can do this.' : 'Ask an owner or admin to do this.');
   const r = await run(TEAM_STEPS, campaignId, step, ids, reason, { kind: 'team', id: me.id }, scopeFor(me));
   if (r.changed && (step === 'send' || step === 'undo_client')) await tellClient(campaignId);
+  // Never holds up the campaign: anything missed here is picked up by the daily job.
+  if (r.changed && step === 'send') await linkNetwork().catch((e) => logError('mass.network', e));
   return r;
 }
 /** The approver's name is kept with every decision: the client's written approval is what fees are based on. */
@@ -351,6 +356,11 @@ export async function fixContact(campaignId: string, id: string, f: Record<strin
     if (e?.code === '23505') fail('Another creator in this campaign already has that mobile, email or handle.');
     throw e;
   }
+  if (handle !== m.handle && m.creator_id) {
+    // The profile was made for the wrong handle: undo it and make the right one.
+    await env.DB.tx(async (t: any) => { await t.prepare('UPDATE mass_creators SET creator_id = NULL WHERE id = ?').bind(id).run(); await dropProfile(t, m.creator_id); });
+    await linkNetwork().catch((e) => logError('mass.network', e));
+  }
   await log(env.DB, campaignId, [id], { kind: 'team', id: me.id }, 'link_sent', changed ? `Corrected: ${changed}` : null);
   await queue([id], 'mass_registered', `again:${Date.now()}`);
 }
@@ -366,10 +376,12 @@ export async function eraseCreator(campaignId: string, id: string, me: { id: str
   if (!can(me.role, 'team')) fail('Ask an owner or admin to do this.');
   await env.DB.tx(async (t: any) => {
     const gone = `deleted-${id}`;
-    const r = await t.prepare(`UPDATE mass_creators SET name = 'Deleted', phone = ?, email = ?, handle = ?, token = ?, followers = NULL, category = NULL, city = NULL, state = NULL, language = NULL,
+    const was = await t.prepare('SELECT creator_id FROM mass_creators WHERE id = ? AND campaign_id = ? FOR UPDATE').bind(id, campaignId).first();
+    const r = await t.prepare(`UPDATE mass_creators SET name = 'Deleted', phone = ?, email = ?, handle = ?, token = ?, followers = NULL, category = NULL, city = NULL, state = NULL, language = NULL, network_at = NULL, network_version = NULL, creator_id = NULL,
       draft_url = NULL, live_url = NULL, draft_note = NULL, policy_ref = NULL, dropped_at = COALESCE(dropped_at, now()), drop_reason = 'Details deleted on request', moved_at = now()
       WHERE id = ? AND campaign_id = ? AND completed_at IS NULL AND paid_at IS NULL`).bind(gone, gone, gone, newToken(), id, campaignId).run();
     if (!r.meta.changes) fail('This creator is completed or paid, so accounting records must be kept. Check with your lawyer what can be deleted.');
+    if (was?.creator_id) await dropProfile(t, was.creator_id);
     await t.prepare('DELETE FROM notifications WHERE to_id = ?').bind(id).run();
     await t.prepare('UPDATE mass_events SET note = NULL WHERE creator_id = ?').bind(id).run();
     await log(t, campaignId, [id], { kind: 'team', id: me.id }, 'erased', null);
@@ -627,6 +639,7 @@ export async function massReminders(ms = 20_000): Promise<string> {
   ).run();
   // An email that failed (provider down, for example) is tried again, up to 3 times in 3 days.
   await env.DB.prepare("UPDATE notifications SET status = 'queued' WHERE status = 'failed' AND template LIKE 'mass\\_%' AND attempts < 3 AND created_at > now() - interval '3 days'").run();
+  await linkNetwork().catch((e) => logError('mass.network', e));
   const sent = await flushQueue(ms);
   return `${r.meta.changes} reminders queued, ${sent} emails sent`;
 }

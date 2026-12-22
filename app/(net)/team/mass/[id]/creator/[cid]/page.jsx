@@ -12,7 +12,7 @@ import { headers } from "next/headers";
 import { requireTeam } from "../../../../_guard";
 
 export const metadata = { title: "Creator", robots: { index: false, follow: false } };
-const SAID = { registered: "Registered", send: "Profile checked, sent to client", reject: "Rejected by Colatch", approve: "Approved by client", decline: "Rejected by client", policy_applied: "Policy applied for", policy_issued: "Policy issued", policy_failed: "Policy not issued", draft_sent: "Draft sent", draft_ok: "Draft approved", draft_changes: "Changes asked for", live_sent: "Live link sent", live_ok: "Live post checked", live_bad: "Live link sent back", completed: "Completed", paid: "Paid", drop: "Dropped out", undo_reject: "Our rejection undone", undo_client: "Sent back to the client", undo_drop: "Brought back", reel_down: "Reel removed, asked again", issue: "Problem after payment", payout_was: "Returned payout, bank reference", payout_back: "Payout returned by the bank", link_sent: "Private link sent again", left: "Left the campaign", erased: "Personal details deleted" };
+const SAID = { network_joined: "Joined the Colatch creator network", network_left: "Left the Colatch creator network", registered: "Registered", send: "Profile checked, sent to client", reject: "Rejected by Colatch", approve: "Approved by client", decline: "Rejected by client", policy_applied: "Policy applied for", policy_issued: "Policy issued", policy_failed: "Policy not issued", draft_sent: "Draft sent", draft_ok: "Draft approved", draft_changes: "Changes asked for", live_sent: "Live link sent", live_ok: "Live post checked", live_bad: "Live link sent back", completed: "Completed", paid: "Paid", drop: "Dropped out", undo_reject: "Our rejection undone", undo_client: "Sent back to the client", undo_drop: "Brought back", reel_down: "Reel removed, asked again", issue: "Problem after payment", payout_was: "Returned payout, bank reference", payout_back: "Payout returned by the bank", link_sent: "Private link sent again", left: "Left the campaign", erased: "Personal details deleted" };
 
 async function change(fd) {
   "use server";
@@ -47,6 +47,7 @@ export default async function Page({ params, searchParams }) {
           {m.draft_url && <a className="btn sm" href={m.draft_url} target="_blank" rel="noopener noreferrer nofollow">Draft ↗</a>}
           {m.live_url && <a className="btn sm" href={m.live_url} target="_blank" rel="noopener noreferrer nofollow">Live post ↗</a>}
           {whatsappLink(m, k.title, "x") && <a className="btn sm" href={whatsappLink(m, k.title, `https://${headers().get("host")}`)} target="_blank" rel="noopener noreferrer">WhatsApp ↗</a>}
+          {m.creator_id && <a className="btn sm" href={`/team/creators/${m.creator_id}`}>Connect profile</a>}
           <CopyLink path={`/mc/me/${m.token}`} label="Copy creator's page" /></span></Card>
       </Grid>
       {!String(m.phone).startsWith("deleted-") && <Grid cols={2}>

@@ -267,7 +267,7 @@ export default async function Page({ searchParams }) {
 
           <Card title="Discovery plan" id="plan">
             {plan.total === 0 ? <>
-              <p className="small" style={{ marginTop: 0 }}>A ready list of 80 searches across beauty, fashion, food, fitness, tech, finance education, travel, parenting, comedy, gaming, auto and regional creators in Hindi, Tamil, Telugu, Bengali, Marathi, Kannada, Malayalam, Punjabi and Gujarati. Run together, they should fill the review queue with roughly 1,000 creators after duplicates.</p>
+              <p className="small" style={{ marginTop: 0 }}>A ready list of 80 searches across beauty, fashion, food, fitness, tech, finance education, travel, parenting, comedy, gaming, auto and regional creators in Hindi, Tamil, Telugu, Bengali, Marathi, Kannada, Malayalam, Punjabi and Gujarati. Run together, expect roughly 150 to 250 new creators to review, based on the first live searches.</p>
               {canRun ? <form action={planAction}><input type="hidden" name="action" value="load" /><button className="btn plum">Load the plan</button></form> : <p className="hint">An owner or admin loads the plan.</p>}
             </> : <>
               <PlanRunner initial={plan} disabled={!cfg || off || !canRun} />

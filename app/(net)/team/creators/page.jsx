@@ -161,6 +161,8 @@ export default async function Page({ searchParams }) {
   if (fAud) where.push(`COALESCE((audience->'gender'->>'${fAud}')::numeric, 0) >= 60`);
   if (fACity) { where.push("EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(audience->'cities') = 'array' THEN audience->'cities' ELSE '[]'::jsonb END) e WHERE e->>'name' LIKE ?)"); args.push(`%${fACity}%`); }
   if (fAge) { where.push("audience->>'core_age' = ?"); args.push(fAge); }
+  const fNet = u.net === "1";
+  if (fNet) where.push("network_at IS NOT NULL");
   // Every ticked platform must be on the creator's profile.
   for (const plat of fPf) { where.push("EXISTS (SELECT 1 FROM creator_platforms p WHERE p.creator_id = creators.id AND p.platform = ?)"); args.push(plat); }
   // Everything above is the "base" the suggestions keep; the AI-read fields go on last.
@@ -215,7 +217,7 @@ export default async function Page({ searchParams }) {
     return `/team/creators?${sp.toString()}#finder`;
   };
   const fmtN = (n) => (n == null ? "" : compact(n));
-  const filtered = Boolean(q || aiAsked || fGender || fEr != null || fStatus || fAud || fACity || fAge || fPf.length || fLike);
+  const filtered = Boolean(q || aiAsked || fGender || fEr != null || fStatus || fAud || fACity || fAge || fPf.length || fLike || fNet);
   const initials = (s) => String(s).replace(/[^a-z0-9]/gi, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
   const flash = u.err || u.ok;
   const lb = lookup ? erBand(lookup.engagement_rate, lookup.followers) : null;
@@ -290,8 +292,8 @@ export default async function Page({ searchParams }) {
   // A column where nobody on this page has a value is only noise, so it is left out until there is something to show.
   const has = { talent: (c) => c.niche || c.skills || pf[c.id]?.length || audienceSummary(c), city: (c) => c.city, er: (c) => c.engagement_rate != null, quality: (c) => c.quality_score != null, rate: (c) => c.rate_reel, status: (c) => (c.status || "new") !== "new" };
   const shownCols = columns.filter((c) => !has[c.key] || pg.rows.some(has[c.key]));
-  const activeFilters = [fields.talent, fields.name, fields.city, fields.language, fields.followers, q, fGender, u.er, fStatus, fAud, fACity, fAge, fLike].filter(Boolean).length + (fPf.length ? 1 : 0);
-  const moreOpen = Boolean(fGender || u.er || fStatus || fAud || fACity || fAge || fPf.length || fLike);
+  const activeFilters = [fields.talent, fields.name, fields.city, fields.language, fields.followers, q, fGender, u.er, fStatus, fAud, fACity, fAge, fLike, fNet].filter(Boolean).length + (fPf.length ? 1 : 0);
+  const moreOpen = Boolean(fGender || u.er || fStatus || fAud || fACity || fAge || fPf.length || fLike || fNet);
 
   return (
     <TeamShell active="finder" email={me.email} role={me.role}>
@@ -336,6 +338,7 @@ export default async function Page({ searchParams }) {
           <div className="fld"><label htmlFor="f-team-creators-er-7">Min engagement %</label><input id="f-team-creators-er-7" name="er" defaultValue={u.er ?? ""} placeholder="e.g. 2" /></div>
           <div className="fld"><label htmlFor="f-team-creators-status-8">Status</label><select id="f-team-creators-status-8" name="status" defaultValue={fStatus}><option value="">Any</option>{[...CREATOR_STATUSES, ...extraStatuses].map((s) => <option key={s} value={s}>{creatorStatusLabel(s)}</option>)}</select></div>
           <div className="fld"><label htmlFor="f-team-creators-sort-9">Sort</label><select id="f-team-creators-sort-9" name="sort" defaultValue={sort}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+            <div className="fld"><label htmlFor="f-team-creators-net">Creator network</label><select id="f-team-creators-net" name="net" defaultValue={fNet ? "1" : ""}><option value="">Any</option><option value="1">Asked for future work</option></select></div>
             <div className="fld"><label htmlFor="f-team-creators-like">Find creators like</label><input id="f-team-creators-like" name="like" defaultValue={u.like ?? ""} placeholder="@handle" autoCapitalize="none" spellCheck={false} /></div>
             <div className="fld"><label htmlFor="f-team-creators-aud">Audience mostly</label><select id="f-team-creators-aud" name="aud" defaultValue={fAud}><option value="">Any</option><option value="women">Women (60%+)</option><option value="men">Men (60%+)</option></select></div>
             <div className="fld"><label htmlFor="f-team-creators-acity">Audience city</label><input id="f-team-creators-acity" name="acity" list="cities" defaultValue={fACity} placeholder="In their top cities" /></div>
@@ -382,7 +385,7 @@ export default async function Page({ searchParams }) {
           </form>
         )}
         {pg.rows.length > 0 && !asTable && !seed && <ul className="cx-people" aria-label="Creators">{pg.rows.map((c) => {
-          const facts = [has.talent(c) && (c.niche || c.skills || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", "), c.city, c.engagement_rate != null && `${c.engagement_rate}% engagement`, c.rate_reel && `${inrFull(c.rate_reel)} a reel`, c.quality_score != null && `Quality ${c.quality_score}`].filter(Boolean);
+          const facts = [c.network_at && "In the network", has.talent(c) && (c.niche || c.skills || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", "), c.city, c.engagement_rate != null && `${c.engagement_rate}% engagement`, c.rate_reel && `${inrFull(c.rate_reel)} a reel`, c.quality_score != null && `Quality ${c.quality_score}`].filter(Boolean);
           return (
             <li key={c.id} className="cx-person">
               {targets.length > 0 && <label className="cx-pick" title="Tick to add to a campaign shortlist"><input type="checkbox" name="ids" value={c.id} form="bulk-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>}
