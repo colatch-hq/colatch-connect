@@ -1,7 +1,7 @@
 // Post statistics, growth, warnings and mass campaign results. Meta and YouTube are faked here.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-const real = globalThis.fetch; let db, MX, R, M, META, k, ids = {}, ig = {}, calls = 0;
+const real = globalThis.fetch; let db, MX, R, M, META, k, ids = {}, ig = {}, calls = 0, down = null;
 const J = (b, ok = true) => new Response(JSON.stringify(b), { status: ok ? 200 : 400 });
 const day = 864e5, now = Date.now();
 const reel = (i, o = {}) => ({ id: String(i), media_product_type: "REELS", view_count: 1000 + i, like_count: 100, comments_count: 10, caption: `Post number ${i} from my kitchen`, permalink: `https://www.instagram.com/reel/CODE${i}/`, timestamp: new Date(now - i * 2 * day).toISOString(), ...o });
@@ -20,6 +20,7 @@ before(async () => {
   await add("yt", "youtube", "https://www.youtube.com/watch?v=abcdefghijk"); await add("ytbad", "youtube", "https://www.youtube.com/watch?v=abcdefghijz"); await add("fb", "facebook", "https://www.facebook.com/x/posts/1");
   ig = { rs_good: [{ permalink: "https://www.instagram.com/reel/AAAAA1/", view_count: 5000, like_count: 200, comments_count: 20, caption: "Yum #ad" }], rs_noad: [{ permalink: "https://www.instagram.com/reel/BBBBB2/", view_count: 1000, comments_count: 4, caption: "Yum" }], rs_stolen: [{ permalink: "https://www.instagram.com/reel/AAAAA1/", view_count: 9e6, caption: "x" }] };
   globalThis.fetch = async (u) => { u = decodeURIComponent(String(u)); calls++;
+    if (down) return down();
     if (u.includes("business_discovery")) return J({ business_discovery: { media: { data: ig[/username\(([^)]+)/.exec(u)[1]] || [] } } });
     if (u.includes("/channels")) return J({ items: [{ id: u.includes("@rs_yt&") ? "UCmine" : "UCother" }] });
     if (u.includes("/videos")) return J({ items: [{ snippet: { channelId: "UCmine", title: "t", description: "#sponsored" }, statistics: { viewCount: "3000", likeCount: "50", commentCount: "5" } }] });
@@ -67,4 +68,22 @@ test("asking for a new live link clears the old post's numbers", async () => {
   await db.prepare("UPDATE mass_creators SET review='ok', client='approved', policy='issued', live_ok_at = NULL WHERE id = ?").bind(ids.good).run();
   assert.equal((await M.teamStep(k, "live_bad", [ids.good], "Wrong link", { id: "rs-o", role: "owner" })).changed, 1);
   const m = await db.prepare("SELECT live_url, views, found_at FROM mass_creators WHERE id = ?").bind(ids.good).first(); assert.deepEqual([m.live_url, m.views, m.found_at], [null, null, null]); assert.equal((await R.results(k)).views, 4000);
+});
+test("an outage, a slow-down or an expired key never marks a post as unreadable", async () => {
+  for (const [f, say] of [[() => J({ error: { message: "Application request limit reached", code: 4 } }, false), /slow down/], [() => J({ error: { message: "Error validating access token", code: 190 } }, false), /renewing/], [() => { throw new Error("timeout"); }, /did not answer/]]) {
+    await db.prepare("UPDATE mass_creators SET measured_at = NULL WHERE id = ?").bind(ids.noad).run(); down = f;
+    const r = await R.measureDue(k); assert.equal(r.ok + r.failed, 0); assert.match(r.off, say); assert.equal(r.left, 1);
+    const m = await db.prepare("SELECT measured_at, measure_note, views FROM mass_creators WHERE id = ?").bind(ids.noad).first(); assert.deepEqual([m.measured_at, m.measure_note, Number(m.views)], [null, null, 1000]);
+  }
+  down = null; assert.equal((await R.measureDue(k)).ok, 1);
+});
+test("two people pressing the button together never read a post twice", async () => {
+  await db.prepare("UPDATE mass_creators SET measured_at = NULL WHERE id IN (?, ?)").bind(ids.noad, ids.yt).run();
+  const r = await Promise.all([R.measureDue(k), R.measureDue(k)]); assert.equal(r[0].ok + r[1].ok, 2);
+});
+test("people who dropped out and posts not yet checked don't count; deletion removes the readings too", async () => {
+  const before = (await R.results(k)).views;
+  await db.prepare("UPDATE mass_creators SET live_ok_at = NULL WHERE id = ?").bind(ids.noad).run(); assert.equal((await R.results(k)).views, before - 1000);
+  await db.prepare("UPDATE mass_creators SET dropped_at = now() WHERE id = ?").bind(ids.yt).run(); assert.equal((await R.results(k)).views, before - 4000);
+  await M.eraseCreator(k, ids.yt, { id: "rs-o", role: "owner" }); assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM mass_post_metrics WHERE creator_id = ?").bind(ids.yt).first()).n), 0);
 });

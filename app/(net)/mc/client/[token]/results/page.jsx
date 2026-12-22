@@ -32,7 +32,7 @@ export default async function Page({ params }) {
         { key: "who", label: "Creator", render: (m) => <Cell title={m.name} sub={`@${m.handle}`} /> }, { key: "views", label: "Views", num: true, primary: true, render: (m) => n(m.views) },
         { key: "likes", label: "Likes", num: true, render: (m) => (m.likes == null ? "Hidden" : n(m.likes)) }, { key: "comments", label: "Comments", num: true, render: (m) => (m.comments == null ? "—" : n(m.comments)) },
         { key: "live_url", label: "Post", render: (m) => <a className="link" href={m.live_url} target="_blank" rel="noopener noreferrer nofollow">Open ↗</a> }]} /></Section>
-      <p className="hint">{n(r.measured)} of {n(r.posted)} live posts are measured{r.last_at ? `, last on ${when(r.last_at)}` : ""}. {r.posted > r.measured ? "Posts we couldn't read are left out of the totals, not counted as zero. " : ""}Numbers come from Instagram and YouTube. Instagram gives views for Reels only.{labels ? ` An ad label was found in the caption of ${n(r.labelled)} of ${n(labels)} posts.` : ""}</p>
+      <p className="hint">{n(r.measured)} of {n(r.checked)} checked posts are measured{r.last_at ? `, last on ${when(r.last_at)}` : ""}. {r.checked > r.measured ? "Posts we couldn't read are left out of the totals, not counted as zero. " : ""}Numbers come from Instagram and YouTube. Instagram gives views for Reels only.{labels ? ` An ad label was found in the caption of ${n(r.labelled)} of ${n(labels)} posts.` : ""}</p>
       <p><a className="btn" href={`/mc/client/${encodeURIComponent(params.token)}`}>Back to creators</a></p>
     </PublicShell>
   );

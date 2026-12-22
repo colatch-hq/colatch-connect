@@ -281,7 +281,7 @@ export async function runAll(now = new Date(), scope: Scope = {}): Promise<JobRe
   out.push(await runJob('post_tracking', async () => (await import('./posttrack')).trackLive()));
   out.push(await runJob('ig_refresh', async () => (await import('./igconnect')).refreshLinks()));
   out.push(await runJob('mass_reminders', async () => (await import('./mass')).massReminders()));
-  out.push(await runJob('mass_results', async () => { const r = await (await import('./massResults')).measureDue(null, 12_000); return r.off || `${r.ok} posts measured, ${r.failed} could not be read${r.left ? `, ${r.left} left` : ''}`; }));
+  out.push(await runJob('mass_results', async () => { const r = await (await import('./massResults')).measureDue(null, 90_000); return `${r.ok} posts measured, ${r.failed} could not be read${r.left ? `, ${r.left} left` : ''}${r.off ? `. ${r.off}` : ''}`; }));
   out.push(await runJob('ig_photos', async () => (await import('./igphotos')).photoJob()));
   out.push(await runJob('housekeeping', () => housekeeping()));
   return out;

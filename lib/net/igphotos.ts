@@ -65,6 +65,6 @@ export async function syncPhotos(budgetMs = 40_000, only = ''): Promise<PhotoRun
 }
 
 export async function photoJob(): Promise<string> {
-  const r = await syncPhotos(25_000);
+  const r = await syncPhotos(90_000);
   return `${r.done} photos and numbers updated, ${r.missing} not available, ${r.left} left${r.stopped ? `. ${r.stopped}` : ''}`;
 }

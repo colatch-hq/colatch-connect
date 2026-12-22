@@ -7,7 +7,7 @@ import { MassStyle, StagePill, STATUS, rs, when, people } from "@/components/mas
 import { PickAll, CopyLink } from "@/components/mass/Client";
 import SubmitButton from "@/components/cx/SubmitButton";
 import * as M from "@/lib/net/mass";
-import { measureDue, results } from "@/lib/net/massResults";
+import { measureDue, measureSoon, results } from "@/lib/net/massResults";
 import { sendSoon } from "@/lib/net/massSend";
 import { headers } from "next/headers";
 import { env } from "@/lib/net/env";
@@ -41,8 +41,8 @@ async function act(fd) {
       detail = { step, changed: r.changed, skipped: r.skipped };
     } else if (what === "measure") {
       const r = await measureDue(id);
-      if (r.off) throw new M.MassError(r.off);
-      msg = r.ok + r.failed + r.left ? `${r.ok} post${r.ok === 1 ? "" : "s"} measured.${r.failed ? ` ${r.failed} could not be read; the reasons are below.` : ""}${r.left ? ` ${r.left} left. Press again to continue.` : ""}` : "Every post is up to date.";
+      if (r.off && !r.ok) throw new M.MassError(r.off);
+      msg = r.ok + r.failed + r.left ? `${r.ok} post${r.ok === 1 ? "" : "s"} measured.${r.failed ? ` ${r.failed} could not be read; the reasons are below.` : ""}${r.left ? ` ${r.left} left. ${r.off || "Press again to continue."}` : ""}` : "Every post is up to date.";
       detail = { ok: r.ok, failed: r.failed };
     } else if (what === "policies") {
       const r = await M.policiesIssued(id, fd.get("rows"), me);
@@ -150,6 +150,7 @@ async function Overview({ k, scope, path }) {
 
 async function Results({ k, me, scope, path, Hidden }) {
   const r = await results(k.id, scope.all ? null : scope.managerId || "-");
+  measureSoon(k.id);
   const n = (x) => Number(x).toLocaleString("en-IN");
   const cpv = r.views ? (Number(k.payout_paise) / 100) * r.with_views / r.views : null;
   return (<>
@@ -160,10 +161,10 @@ async function Results({ k, me, scope, path, Hidden }) {
       { label: "Creator payout per view", ...(cpv != null ? { value: `₹${cpv.toFixed(2)}`, foot: "excludes vendor and other costs" } : { empty: "Needs views" }) },
     ]} />
     <Card><div className="mc-links" style={{ justifyContent: "space-between" }}>
-      <span><b>{n(r.measured)}</b> of {n(r.posted)} live posts measured{r.last_at ? ` · last reading ${when(r.last_at)}` : ""}</span>
+      <span><b>{n(r.measured)}</b> of {n(r.checked)} checked posts measured{r.last_at ? ` · last reading ${when(r.last_at)}` : ""}</span>
       <span className="mc-links">{(can(me.role, "shortlist") || can(me.role, "team")) && <form action={act}><Hidden what="measure" /><SubmitButton className="btn plum" busy="Reading posts…">Measure posts now</SubmitButton></form>}
         {scope.all && k.status !== "setup" && <a className="btn" href={`/mc/client/${k.client_token}/results`} target="_blank" rel="noreferrer">Client report ↗</a>}</span></div>
-      <p className="hint" style={{ margin: "10px 0 0" }}>Each post is read about a day, a week and a month after it goes live. A post counts only when it is found on that creator's own account. Instagram gives views for Reels only. Facebook posts can't be measured.</p></Card>
+      <p className="hint" style={{ margin: "10px 0 0" }}>Each post is read about a day, a week and a month after it goes live. A post counts only when it is found on that creator's own account and Colatch has marked it correct. Instagram gives views for Reels only. Facebook posts can't be measured.</p></Card>
     <Section title="Most viewed"><DataTable caption="Most viewed posts" rows={r.top} empty={{ title: "No views yet.", body: "They show here after the first reading." }} columns={[
       { key: "who", label: "Creator", render: (m) => <Cell title={m.name} sub={`@${m.handle}`} /> }, { key: "views", label: "Views", num: true, primary: true, render: (m) => n(m.views) },
       { key: "likes", label: "Likes", num: true, render: (m) => (m.likes == null ? "Hidden" : n(m.likes)) }, { key: "comments", label: "Comments", num: true, render: (m) => (m.comments == null ? "—" : n(m.comments)) },

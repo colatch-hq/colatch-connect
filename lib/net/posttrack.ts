@@ -36,6 +36,9 @@ export function disclosureOf(caption: string | null | undefined, paidPartnership
   return /#(ad|advertisement|sponsored|collab|paidpartnership|partner)\b|paid partnership|sponsored by|in partnership with/i.test(caption) ? 'ok' : 'missing';
 }
 
+/** A problem with this one post, as opposed to the platform being down or refusing us. */
+const postError = (m: string) => Object.assign(new Error(m), { post: true });
+
 export type Snapshot = { source: string; views: number | null; likes: number | null; comments: number | null; disclosure: 'ok' | 'missing' | 'unknown' };
 
 export function trackingReady(platform: 'youtube' | 'instagram'): boolean {
@@ -48,7 +51,7 @@ async function youtube(id: string, owner?: string): Promise<Snapshot> {
   const j: any = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error?.message || `YouTube error ${r.status}`);
   const v = j.items?.[0];
-  if (!v) throw new Error('YouTube says this video is private, removed or the link is wrong.');
+  if (!v) throw postError('YouTube says this video is private, removed or the link is wrong.');
   if (owner) {
     let channel = /^UC[\w-]{22}$/.test(owner) ? owner : null;
     if (!channel) {
@@ -57,7 +60,7 @@ async function youtube(id: string, owner?: string): Promise<Snapshot> {
       if (!c.ok) throw new Error(cj?.error?.message || `YouTube error ${c.status}`);
       channel = cj.items?.[0]?.id ?? null;
     }
-    if (!channel || v.snippet?.channelId !== channel) throw new Error('This video is not on the creator’s own channel.');
+    if (!channel || v.snippet?.channelId !== channel) throw postError('This video is not on the creator’s own channel.');
   }
   const n = (x: unknown) => (x == null ? null : Number(x));
   return { source: 'youtube_api', views: n(v.statistics?.viewCount), likes: n(v.statistics?.likeCount), comments: n(v.statistics?.commentCount), disclosure: disclosureOf(`${v.snippet?.title || ''}\n${v.snippet?.description || ''}`) };
@@ -65,25 +68,29 @@ async function youtube(id: string, owner?: string): Promise<Snapshot> {
 
 async function instagram(code: string, handle: string): Promise<Snapshot> {
   const h = String(handle || '').replace(/^@/, '').toLowerCase();
-  if (!/^[a-z0-9._]{1,30}$/.test(h)) throw new Error('The creator has no Instagram handle on file.');
+  if (!/^[a-z0-9._]{1,30}$/.test(h)) throw postError('The creator has no Instagram handle on file.');
   const ask = async (views: boolean) => {
   const fields = `business_discovery.username(${h}){media.limit(50){permalink,caption,like_count,comments_count${views ? ',view_count' : ''}}}`;
   const r = await fetch(`https://graph.facebook.com/v26.0/${(env as any).META_IG_USER_ID}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(String((env as any).META_ACCESS_TOKEN))}`, { signal: AbortSignal.timeout(8000) });
   const j: any = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(j?.error?.message || `Instagram error ${r.status}`);
+  if (!r.ok || j.error) {
+    const m = String(j?.error?.message || `Instagram error ${r.status}`);
+    if (/cannot be found|does not exist|Invalid user id|not a business/i.test(m)) throw postError('The account is private, personal or renamed, so Instagram shares nothing about it.');
+    throw Object.assign(new Error(m), { code: Number(j?.error?.code) || null });
+  }
   return j;
   };
   const j = await ask(true).catch((e) => { if (/view_count/.test(String(e?.message))) return ask(false); throw e; });
   const media: any[] = j.business_discovery?.media?.data ?? [];
   const m = media.find((x) => String(x.permalink || '').split('/').includes(code));
-  if (!m) throw new Error('The post is not among the creator’s last 50 public posts, or the account is private/personal.');
+  if (!m) throw postError('The post is not among the creator’s last 50 public posts, or the account is private/personal.');
   return { source: 'instagram_business_discovery', views: m.view_count ?? null, likes: m.like_count ?? null, comments: m.comments_count ?? null, disclosure: disclosureOf(m.caption) };
 }
 
 /** Numbers of one public post, only if it is on that creator's own account. Throws a plain-words reason. */
 export async function checkPost(url: string, handle: string): Promise<Snapshot> {
   const p = parsePostUrl(url);
-  if (!p) throw new Error('This link is not an Instagram or YouTube post.');
+  if (!p) throw postError('This link is not an Instagram or YouTube post.');
   if (!trackingReady(p.platform)) throw new Error(p.platform === 'youtube' ? 'YouTube is not connected yet.' : 'Instagram is not connected yet.');
   return p.platform === 'youtube' ? youtube(p.id, handle) : instagram(p.code, handle);
 }

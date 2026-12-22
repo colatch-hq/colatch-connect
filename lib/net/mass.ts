@@ -382,6 +382,7 @@ export async function eraseCreator(campaignId: string, id: string, me: { id: str
       WHERE id = ? AND campaign_id = ? AND completed_at IS NULL AND paid_at IS NULL`).bind(gone, gone, gone, newToken(), id, campaignId).run();
     if (!r.meta.changes) fail('This creator is completed or paid, so accounting records must be kept. Check with your lawyer what can be deleted.');
     if (was?.creator_id) await dropProfile(t, was.creator_id);
+    await t.prepare('DELETE FROM mass_post_metrics WHERE creator_id = ?').bind(id).run();
     await t.prepare('DELETE FROM notifications WHERE to_id = ?').bind(id).run();
     await t.prepare('UPDATE mass_events SET note = NULL WHERE creator_id = ?').bind(id).run();
     await log(t, campaignId, [id], { kind: 'team', id: me.id }, 'erased', null);

@@ -6,7 +6,7 @@ import { timingSafeEqual } from "crypto";
 import { runAll } from "@/lib/net/jobs";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 function authorised(req) {
   const secret = process.env.CRON_SECRET;
