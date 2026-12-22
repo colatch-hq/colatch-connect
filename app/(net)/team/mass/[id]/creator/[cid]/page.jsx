@@ -4,10 +4,11 @@ import Flash, { flashUrl } from "../../../../../_ui/flash";
 import { PageHeader, Card, Section, DataTable, Grid } from "@/components/ui";
 import { MassStyle, StagePill, when } from "@/components/mass/parts";
 import { CopyLink } from "@/components/mass/Client";
-import { getCampaign, getCreator, eventsFor, scopeFor, profileLink, fixContact, eraseCreator, MassError } from "@/lib/net/mass";
+import { getCampaign, getCreator, eventsFor, scopeFor, profileLink, whatsappLink, fixContact, eraseCreator, MassError } from "@/lib/net/mass";
 import { sendSoon } from "@/lib/net/massSend";
 import { can, audit } from "@/lib/net/security";
 import { env } from "@/lib/net/env";
+import { headers } from "next/headers";
 import { requireTeam } from "../../../../_guard";
 
 export const metadata = { title: "Creator", robots: { index: false, follow: false } };
@@ -45,6 +46,7 @@ export default async function Page({ params, searchParams }) {
           <a className="btn sm" href={profileLink(m.platform, m.handle)} target="_blank" rel="noopener noreferrer nofollow">Profile ↗</a>
           {m.draft_url && <a className="btn sm" href={m.draft_url} target="_blank" rel="noopener noreferrer nofollow">Draft ↗</a>}
           {m.live_url && <a className="btn sm" href={m.live_url} target="_blank" rel="noopener noreferrer nofollow">Live post ↗</a>}
+          {whatsappLink(m, k.title, "x") && <a className="btn sm" href={whatsappLink(m, k.title, `https://${headers().get("host")}`)} target="_blank" rel="noopener noreferrer">WhatsApp ↗</a>}
           <CopyLink path={`/mc/me/${m.token}`} label="Copy creator's page" /></span></Card>
       </Grid>
       {!String(m.phone).startsWith("deleted-") && <Grid cols={2}>

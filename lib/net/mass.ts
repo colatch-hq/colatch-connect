@@ -538,6 +538,21 @@ export async function listCreators(campaignId: string, scope: Scope, o: ListOpts
   const rows = (await env.DB.prepare(`SELECT q.* ${base} ORDER BY q.moved_at, q.ref LIMIT ${size} OFFSET ${(page - 1) * size}`).bind(campaignId, ...sv, ...v).all()).results;
   return { rows, total, page, pages, size, from: total ? (page - 1) * size + 1 : 0, to: (page - 1) * size + rows.length };
 }
+/**
+ * A WhatsApp chat with the right message already typed. A person presses Send, so it needs no Meta approval.
+ * Null when there is nothing useful to say or the details were deleted.
+ */
+export function whatsappLink(m: any, title: string, site: string): string | null {
+  if (!/^[6-9]\d{9}$/.test(String(m.phone))) return null;
+  const say: Partial<Record<Stage, string>> = {
+    policy: 'You are approved. The Colatch team will guide you on the next step.',
+    draft: m.draft_note ? `Please change this in your draft: ${m.draft_note}` : 'You are approved. Please send your draft.',
+    post: m.draft_note ? `Please send your live link again: ${m.draft_note}` : 'Please post your content with the paid partnership or #ad label, then send the live link.',
+    completed: 'All done. Your payment is being processed.', paid: 'Your payment has been sent.', check: 'You are registered.',
+  };
+  const line = say[m.stage as Stage];
+  return line ? `https://wa.me/91${m.phone}?text=${encodeURIComponent(`Hi ${m.name}, this is Colatch about "${title}" (${m.ref}). ${line}\n\nYour private page: ${site}/mc/me/${m.token}`)}` : null;
+}
 /** One creator, or null when it is outside what this person may see. */
 export async function getCreator(campaignId: string, id: string, scope: Scope) {
   const [sc, sv] = scopeSql(scope);

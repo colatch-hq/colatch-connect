@@ -2,6 +2,10 @@ import { cookies } from 'next/headers';
 import { makeSession, readSession, sessionSecret, hashPassword } from './auth';
 import { env } from './env';
 import { can, type Perm } from './security';
+import * as React from 'react';
+
+/** Runs once per page view, however many parts of the page ask (React's request cache; a plain call elsewhere). */
+const once: <T>(f: () => Promise<T>) => () => Promise<T> = (React as any).cache ?? ((f: any) => f);
 
 export const CREATOR_COOKIE = 'cr_session';
 export const TEAM_COOKIE = 'tm_session';
@@ -48,13 +52,13 @@ export async function startCreatorSession(accountId: string, days = 30) {
 export type TeamMember = { id: string; email: string; name: string | null; role: string };
 
 /** Colatch team member or null (disabled members and old sessions are rejected). */
-export async function currentTeam(): Promise<TeamMember | null> {
+export const currentTeam: () => Promise<TeamMember | null> = once(async () => {
   const sub = parseSubject(await readSession(await sessionSecret(env), cookies().get(TEAM_COOKIE)?.value), 'tm');
   if (!sub) return null;
   const me = await env.DB.prepare('SELECT id, email, name, role, session_version, disabled_at FROM team_users WHERE id = ?').bind(sub.id).first<any>();
   if (!me || me.disabled_at || Number(me.session_version || 1) !== sub.v) return null;
   return { id: me.id, email: me.email, name: me.name, role: me.role };
-}
+});
 
 /** Team member with the given permission, or null. Use inside every team Server Action. */
 export async function teamWith(perm: Perm): Promise<TeamMember | null> {

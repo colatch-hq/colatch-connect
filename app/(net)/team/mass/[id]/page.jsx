@@ -7,6 +7,7 @@ import { MassStyle, StagePill, STATUS, rs, when, people } from "@/components/mas
 import { PickAll, CopyLink } from "@/components/mass/Client";
 import * as M from "@/lib/net/mass";
 import { sendSoon } from "@/lib/net/massSend";
+import { headers } from "next/headers";
 import { env } from "@/lib/net/env";
 import { compact } from "@/lib/net/creators";
 import { audit, can } from "@/lib/net/security";
@@ -148,6 +149,7 @@ async function Creators({ k, me, scope, sp, path, Hidden, lock }) {
   for (const s of ["policy", "draft", "post"]) FOR[s].push("undo_client");
   const steps = (o.stage ? FOR[o.stage] || [] : []).filter((s) => can(me.role, M.TEAM_STEPS[s].perm || "shortlist"));
   const q = new URLSearchParams({ tab: "creators", ...Object.fromEntries(Object.entries(o).filter(([, v]) => v)) });
+  const site = `https://${headers().get("host")}`;
   const chip = (stage) => { const x = new URLSearchParams(q); x.delete("stage"); if (stage) x.set("stage", stage); return `${path}?${x}`; };
   return (
     <Section title="Creators" sub={edit && !o.stage ? "Pick a stage to act on many creators at once." : undefined} actions={<a className="btn sm" href={`${path}/export?${q}`}>Download CSV</a>}>
@@ -173,6 +175,7 @@ async function Creators({ k, me, scope, sp, path, Hidden, lock }) {
         { key: "stage", label: "Stage", primary: true, render: (m) => <><StagePill stage={m.stage} />{m.issue && <span className="hint"> Problem: {m.issue}</span>}</> },
         { key: "profile", label: "Profile", render: (m) => <a className="link" href={M.profileLink(m.platform, m.handle)} target="_blank" rel="noopener noreferrer nofollow">@{m.handle} ↗</a> },
         { key: "link", label: "Work", render: (m) => { const u = m.live_url || m.draft_url; return u ? <a className="link" href={u} target="_blank" rel="noopener noreferrer nofollow">{m.live_url ? "Live post" : "Draft"} ↗</a> : null; } },
+        ...(edit ? [{ key: "wa", label: "Message", render: (m) => { const w = M.whatsappLink(m, k.title, site); return w ? <a className="btn sm" href={w} target="_blank" rel="noopener noreferrer">WhatsApp</a> : null; } }] : []),
         { key: "followers", label: "Followers", num: true, render: (m) => compact(m.followers) },
         { key: "city", label: "City" }, { key: "category", label: "Topic" }, { key: "vendor_code", label: "Vendor" },
         { key: "moved_at", label: "Last change", render: (m) => when(m.moved_at) },
@@ -210,9 +213,7 @@ async function Vendors({ k, me, scope, Hidden }) {
 }
 
 async function Money({ k, me, Hidden, lock, path }) {
-  const m = await M.money(k);
-  const funds = (await env.DB.prepare("SELECT * FROM mass_funds WHERE campaign_id = ? ORDER BY at DESC LIMIT 100").bind(k.id).all()).results;
-  const vm = await M.vendorMoney(k);
+  const [m, funds, vm] = await Promise.all([M.money(k), env.DB.prepare("SELECT * FROM mass_funds WHERE campaign_id = ? ORDER BY at DESC LIMIT 100").bind(k.id).all().then((r) => r.results), M.vendorMoney(k)]);
   const sum = (f) => vm.reduce((a, v) => a + Number(v[f]), 0);
   const agency = sum("approved") * Number(k.agency_fee_approved_paise) + sum("completed") * Number(k.agency_fee_completed_paise);
   const fin = can(me.role, "finance");
@@ -259,6 +260,6 @@ async function Setup({ k, Hidden }) {
       <div className="fld"><label htmlFor="ms-end">Ends</label><input id="ms-end" name="ends_on" type="date" required defaultValue={k.ends_on} /></div>
       <div className="fld"><label htmlFor="ms-ce">Client approver's email</label><input id="ms-ce" name="client_email" type="email" defaultValue={k.client_email || ""} /><p className="hint">They get an email when creators are waiting, at most once an hour.</p></div>
       <div className="fld"><label htmlFor="ms-b">Brief for creators</label><textarea id="ms-b" name="brief" rows={5} maxLength={4000} defaultValue={k.brief || ""} /></div><button className="btn plum">Save</button></form></Card>
-    <Card><h2 style={{ marginTop: 0 }}>Messages</h2><p>{mail.ready ? "Email is on. Creators get updates and reminders." : `Email is not set up yet (missing ${mail.missing.join(", ")}). Messages wait in the outbox and go out once it is.`}</p><p className="hint">WhatsApp needs a verified Meta business account and approved templates before it can be connected.</p></Card>
+    <Card><h2 style={{ marginTop: 0 }}>Messages</h2><p>{mail.ready ? "Email is on. Creators get updates and reminders." : `Email is not set up yet (missing ${mail.missing.join(", ")}). Messages wait in the outbox and go out once it is.`}</p><p className="hint">The WhatsApp button beside each creator opens a chat with the message already typed, and you press Send. Automatic WhatsApp needs a verified Meta business account and approved templates.</p></Card>
   </>);
 }

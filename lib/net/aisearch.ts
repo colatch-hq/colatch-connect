@@ -433,20 +433,18 @@ export async function suggestions(f: Filters, base: { where: string[]; args: any
     const r = await env.DB.prepare(`SELECT COUNT(*) n FROM creators ${all.length ? 'WHERE ' + all.join(' AND ') : ''}`).bind(...base.args, ...w.args).first().catch(() => null);
     return Number(r?.n || 0);
   };
-  const out: Suggestion[] = [];
+  // All counted at the same time: one after another, each would wait for a full trip to the database.
+  const jobs: Array<Promise<Suggestion>> = [];
   for (const n of f.relatedNiches.slice(0, 4)) {
-    const total = await count({ niches: [...f.niches, n] });
-    if (total > current) out.push({ label: `Add ${n}`, add: { talent: n }, extra: total - current });
+    jobs.push(count({ niches: [...f.niches, n] }).then((total) => ({ label: `Add ${n}`, add: { talent: n }, extra: total - current })));
   }
   for (const c of f.relatedCities.slice(0, 3)) {
-    const total = await count({ cities: [...f.cities, c] });
-    if (total > current) out.push({ label: `Include ${c}`, add: { city: c }, extra: total - current });
+    jobs.push(count({ cities: [...f.cities, c] }).then((total) => ({ label: `Include ${c}`, add: { city: c }, extra: total - current })));
   }
   if (f.followersMin != null || f.followersMax != null) {
-    const total = await count({ followersMin: null, followersMax: null });
-    if (total > current) out.push({ label: 'Any follower count', add: { followers: '' }, extra: total - current });
+    jobs.push(count({ followersMin: null, followersMax: null }).then((total) => ({ label: 'Any follower count', add: { followers: '' }, extra: total - current })));
   }
-  return out.sort((a, b) => b.extra - a.extra).slice(0, 5);
+  return (await Promise.all(jobs)).filter((s) => s.extra > 0).sort((a, b) => b.extra - a.extra).slice(0, 5);
 }
 
 /** One row per search for the admin log. Stores what was understood, not who the creators were. */

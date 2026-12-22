@@ -13,13 +13,13 @@ const ALIAS = { bell: "notifications" };
 /** Menu counts. Read-only and best effort: a failed count just hides its badge. */
 async function teamCounts() {
   try {
-    const r = await env.DB.prepare(`SELECT
+    const [r, disputes] = await Promise.all([env.DB.prepare(`SELECT
         (SELECT COUNT(*) FROM creators WHERE status <> 'blacklisted') creators,
         (SELECT COUNT(*) FROM campaigns WHERE status IN ('pending','open')) campaigns,
         (SELECT COUNT(*) FROM creator_deals WHERE stage NOT IN ('cancelled','dropped') AND pay_status NOT IN ('paid','refunded')) deals,
         (SELECT COUNT(*) FROM bypass_reports WHERE status='open') reports,
-        (SELECT COUNT(DISTINCT COALESCE(NULLIF(LOWER(client_company),''), LOWER(brand))) FROM campaigns) brands`).first();
-    const disputes = await env.DB.prepare("SELECT COUNT(*) n FROM disputes WHERE status NOT IN ('resolved','closed','rejected')").first().catch(() => null);
+        (SELECT COUNT(DISTINCT COALESCE(NULLIF(LOWER(client_company),''), LOWER(brand))) FROM campaigns) brands`).first(),
+      env.DB.prepare("SELECT COUNT(*) n FROM disputes WHERE status NOT IN ('resolved','closed','rejected')").first().catch(() => null)]);
     return { brands: r?.brands, creators: r?.creators, campaigns: r?.campaigns, deals: r?.deals, reports: r?.reports, issues: Number(disputes?.n || 0) + Number(r?.reports || 0) };
   } catch {
     return {};
@@ -28,8 +28,8 @@ async function teamCounts() {
 
 export default async function TeamShell({ active, eyebrow = "Colatch Connect", title, email = "", role = "", name = "", actions = null, crumbs = null, tabs = true, children }) {
   const key = ALIAS[active] || active;
-  const counts = await teamCounts();
-  const who = name || (await currentTeam().catch(() => null))?.name || "";
+  const [counts, team] = await Promise.all([teamCounts(), name ? null : currentTeam().catch(() => null)]);
+  const who = name || team?.name || "";
   const trail = crumbs || (key === "home" ? [{ label: "Home" }] : [{ href: "/team", label: "Home" }, { label: labelFor("team", key) || "Team" }]);
   return (
     <AppShell role="team" active={key} counts={counts} crumbs={trail}

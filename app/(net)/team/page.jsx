@@ -46,8 +46,10 @@ export default async function Page({ searchParams }) {
   // Start of this calendar month in Indian time, as a UTC instant (1 Nov 00:00 IST = 31 Oct 18:30 UTC).
   const ist = new Date(Date.now() + 5.5 * 36e5);
   const monthStart = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - 5.5 * 36e5).toISOString();
+  const now = Date.now();
 
-  const k = await one(`SELECT
+  // None of these needs another's answer, so they all run at the same time.
+  const kQ = one(`SELECT
       (SELECT COUNT(*) FROM campaigns WHERE status='open') open_n,
       (SELECT COUNT(*) FROM campaigns WHERE status='pending') pending_n,
       (SELECT COUNT(*) FROM campaign_applications WHERE created_at >= datetime('now','-7 days')) apps_week,
@@ -57,33 +59,41 @@ export default async function Page({ searchParams }) {
       (SELECT COALESCE(SUM(amount_paise),0) FROM finance_ledger WHERE kind='creator_payout_sent' AND at >= ?::timestamptz) paid_month_paise,
       (SELECT COUNT(*) FROM creators WHERE id LIKE 'demo-%') demo_n,
       (SELECT COUNT(*) FROM bypass_reports WHERE status='open') reports_n`, monthStart);
-
-  // Briefs that still owe the client a shortlist (oldest promise first).
-  const waiting = await many(`SELECT k.id, k.title, k.brand, k.client_company, k.shortlist_due, k.status, k.created_at,
+  const waitingQ = many(`SELECT k.id, k.title, k.brand, k.client_company, k.shortlist_due, k.status, k.created_at,
       (SELECT COUNT(*) FROM campaign_applications a WHERE a.campaign_id=k.id AND a.status IN ('shortlisted','accepted')) sl
     FROM campaigns k WHERE k.status IN ('pending','open') ORDER BY COALESCE(k.shortlist_due, k.created_at) ASC LIMIT 40`);
-  const owed = waiting.filter((w) => !w.sl);
-  const now = Date.now();
-
-  const newApps = await many(`SELECT k.id, k.title, COUNT(*) n, MIN(a.created_at) oldest FROM campaign_applications a JOIN campaigns k ON k.id=a.campaign_id
+  const newAppsQ = many(`SELECT k.id, k.title, COUNT(*) n, MIN(a.created_at) oldest FROM campaign_applications a JOIN campaigns k ON k.id=a.campaign_id
     WHERE a.status='new' GROUP BY k.id, k.title ORDER BY COUNT(*) DESC LIMIT 10`);
-  // Deal lists come from the deal state machine (lib/net/moves.ts): each open deal sits under its next step.
-  const openDeals = await many(`SELECT d.*, c.name, c.handle FROM creator_deals d JOIN creators c ON c.id=d.creator_id
+  const openDealsQ = many(`SELECT d.*, c.name, c.handle FROM creator_deals d JOIN creators c ON c.id=d.creator_id
     WHERE d.stage NOT IN ('cancelled','dropped') AND d.pay_status NOT IN ('paid','refunded') ORDER BY d.updated_at ASC LIMIT 300`);
+  const teamQ = many("SELECT name, email, role FROM team_users ORDER BY created_at");
+  const pitchReqsQ = many(`SELECT k.id, k.title, k.client_company, k.budget_total, k.shortlist_due, p.requests FROM campaigns k
+    LEFT JOIN creator_pitches p ON p.id=k.pitch_id WHERE k.source='pitch' AND k.status='pending' ORDER BY k.created_at DESC LIMIT 10`);
+  const dashQ = loadDashboard(env.DB, now);
+  const earnersQ = many(`SELECT c.id, c.name, c.handle, c.niche, c.profile_pic, c.verified, SUM(d.fee) AS total
+    FROM creator_deals d JOIN creators c ON c.id=d.creator_id WHERE d.pay_status='paid' AND d.fee > 0
+    GROUP BY c.id, c.name, c.handle, c.niche, c.profile_pic, c.verified ORDER BY SUM(d.fee) DESC LIMIT 5`);
+  const postsQ = many(`SELECT d.id, d.brand, d.deliverable, d.actual_views, c.name, c.handle, c.profile_pic, c.verified, k.title AS ktitle
+    FROM creator_deals d JOIN creators c ON c.id=d.creator_id LEFT JOIN campaigns k ON k.id=d.campaign_id
+    WHERE d.actual_views > 0 AND d.live_at IS NOT NULL AND d.live_at >= datetime('now','-45 days') ORDER BY d.actual_views DESC LIMIT 4`);
+  const feedQ = recentActivity(env, { limit: 6, inr: inrShort, hrefFor: (r) => `/team/deals/${r.deal_id}` });
+  const [k, waiting, newApps, openDeals, team, pitchReqs, dash, earners, posts, feed] = await Promise.all([kQ, waitingQ, newAppsQ, openDealsQ, teamQ, pitchReqsQ, dashQ, earnersQ, postsQ, feedQ]);
+
+
+  // Briefs that still owe the client a shortlist (oldest promise first).
+  const owed = waiting.filter((w) => !w.sl);
+
+  // Deal lists come from the deal state machine (lib/net/moves.ts): each open deal sits under its next step.
   const byStep = (...steps) => openDeals.filter((d) => { const m = nextMove(d); return m && steps.includes(m.step); });
   const toPay = byStep("approve_payout", "record_payout");
   const toVerify = byStep("verify_live");
   const drafts = byStep("approve_draft");
   const unfunded = byStep("record_funding").filter((d) => d.sow_accepted_at);
-  const team = await many("SELECT name, email, role FROM team_users ORDER BY created_at");
-  const pitchReqs = await many(`SELECT k.id, k.title, k.client_company, k.budget_total, k.shortlist_due, p.requests FROM campaigns k
-    LEFT JOIN creator_pitches p ON p.id=k.pitch_id WHERE k.source='pitch' AND k.status='pending' ORDER BY k.created_at DESC LIMIT 10`);
 
   const h = headers();
   const origin = `${h.get("x-forwarded-proto") || "https"}://${h.get("host")}`;
 
   // Dashboard aggregates (read-only) and the pure shapes built from them.
-  const dash = await loadDashboard(env.DB, now);
   const fees = monthSeries(dash.booked, now, 12);
   const moves = openDeals.map((d) => nextMove(d));
   const groups = stageGroups(moves);
@@ -94,13 +104,6 @@ export default async function Page({ searchParams }) {
 
   // v29 home extras (read-only): money in motion, top earners, best posts and the activity feed.
   const motion = openDeals.reduce((a, d) => a + (Number(d.fee) || 0), 0);
-  const earners = await many(`SELECT c.id, c.name, c.handle, c.niche, c.profile_pic, c.verified, SUM(d.fee) AS total
-    FROM creator_deals d JOIN creators c ON c.id=d.creator_id WHERE d.pay_status='paid' AND d.fee > 0
-    GROUP BY c.id, c.name, c.handle, c.niche, c.profile_pic, c.verified ORDER BY SUM(d.fee) DESC LIMIT 5`);
-  const posts = await many(`SELECT d.id, d.brand, d.deliverable, d.actual_views, c.name, c.handle, c.profile_pic, c.verified, k.title AS ktitle
-    FROM creator_deals d JOIN creators c ON c.id=d.creator_id LEFT JOIN campaigns k ON k.id=d.campaign_id
-    WHERE d.actual_views > 0 AND d.live_at IS NOT NULL AND d.live_at >= datetime('now','-45 days') ORDER BY d.actual_views DESC LIMIT 4`);
-  const feed = await recentActivity(env, { limit: 6, inr: inrShort, hrefFor: (r) => `/team/deals/${r.deal_id}` });
   const thisMonth = fees.months[11], lastMonth = fees.months[10];
   const oldestDraft = needs.filter((n) => n.type === "draft" && n.since).sort((a, b) => a.since - b.since)[0];
   const TASK = { payout: (n) => (n.action === "Send" ? "Send payout" : "Release payout"), verify: () => "Verify live post", unpaid: () => "Chase payment", draft: () => "Review draft", applicants: () => "Review applicants", late: () => "Send shortlist", owed: () => "Send shortlist", pitch: () => "Confirm pitch" };
