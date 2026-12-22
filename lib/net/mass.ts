@@ -23,6 +23,7 @@ const fail = (m: string): never => { throw new MassError(m); };
 
 export const CONSENT_VERSION = '2026-12';
 export const PLATFORMS = [['instagram', 'Instagram'], ['youtube', 'YouTube'], ['facebook', 'Facebook']] as const;
+export const CONTACT_BY = ['WhatsApp', 'Phone call', 'Email'];
 export const CATEGORIES = ['Lifestyle', 'Fashion & beauty', 'Food', 'Travel', 'Fitness', 'Tech', 'Finance', 'Education', 'Parenting', 'Comedy', 'Dance & music', 'Gaming', 'Other'];
 
 /** Where a creator is, worked out from the facts so it can never disagree with them. `m` is mass_creators, `k` mass_campaigns. */
@@ -36,20 +37,21 @@ export const STAGE_SQL = `CASE
   WHEN k.needs_policy = 1 AND m.policy <> 'issued' THEN 'policy'
   WHEN k.needs_draft = 1 AND m.draft = 'submitted' THEN 'draft_check'
   WHEN k.needs_draft = 1 AND m.draft <> 'approved' THEN 'draft'
+  WHEN k.needs_insurer = 1 AND m.insurer_at IS NULL THEN 'insurer'
   WHEN m.live_url IS NULL THEN 'post'
   ELSE 'live_check' END`;
 
-export const STAGES = ['check', 'client', 'policy', 'draft', 'draft_check', 'post', 'live_check', 'completed', 'paid', 'rejected', 'dropped'] as const;
+export const STAGES = ['check', 'client', 'policy', 'draft', 'draft_check', 'insurer', 'post', 'live_check', 'completed', 'paid', 'rejected', 'dropped'] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABEL: Record<Stage, string> = {
-  check: 'Colatch check', client: 'With client', policy: 'Policy pending', draft: 'Draft to come', draft_check: 'Draft to review',
+  check: 'Colatch check', client: 'With client', policy: 'Policy pending', draft: 'Draft to come', draft_check: 'Draft to review', insurer: 'With insurer',
   post: 'To post', live_check: 'Live link to check', completed: 'Completed', paid: 'Paid', rejected: 'Not selected', dropped: 'Dropped out',
 };
 /** What the creator reads on their own page. */
 export const CREATOR_STATUS: Record<Stage, string> = {
   check: 'We are checking your profile.', client: 'Your profile is with the client for approval.',
   policy: 'You are approved. The Colatch team will guide you on the next step.', draft: 'You are approved. Send your draft.',
-  draft_check: 'We are reviewing your draft.', post: 'Your draft is approved. Post it and send the live link.',
+  draft_check: 'We are reviewing your draft.', insurer: 'Your draft is in its final review. Please wait before you post.', post: 'Your draft is approved. Post it and send the live link.',
   live_check: 'We are checking your live post.', completed: 'All done. Your payment is being processed.',
   paid: 'All done and paid. Thank you!', rejected: 'You were not selected this time. Thank you for registering.', dropped: 'You are no longer part of this campaign.',
 };
@@ -127,10 +129,10 @@ export async function createCampaign(f: Record<string, any>, by: string): Promis
   if (payout == null) fail('Payout per creator must be a whole rupee amount.');
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    `INSERT INTO mass_campaigns (id, title, client, brief, target, weekly_target, starts_on, ends_on, needs_policy, needs_draft, payout_paise, client_token, created_by)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    `INSERT INTO mass_campaigns (id, title, client, brief, target, weekly_target, starts_on, ends_on, needs_policy, needs_draft, needs_insurer, payout_paise, client_token, created_by)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).bind(id, title, text(f.client, 120), String(f.brief ?? '').trim().slice(0, 4000) || null, target, whole(f.weekly_target || 0) || 0, f.starts_on, f.ends_on,
-    f.needs_policy ? 1 : 0, f.needs_draft ? 1 : 0, payout! * 100, newToken(), by).run();
+    f.needs_policy ? 1 : 0, f.needs_draft || f.needs_insurer ? 1 : 0, f.needs_insurer ? 1 : 0, payout! * 100, newToken(), by).run();
   return id;
 }
 export const getCampaign = (id: string) =>
@@ -207,7 +209,7 @@ export const vendorByPortal = async (t: unknown) => (goodToken(t) ? env.DB.prepa
 export const campaignByClient = async (t: unknown) => (goodToken(t) ? env.DB.prepare(
   `SELECT k.*, k.starts_on::text AS starts_on, k.ends_on::text AS ends_on FROM mass_campaigns k WHERE k.client_token = ? AND k.status <> 'setup' AND ${OPEN_LINK}`).bind(t).first() : null);
 export const creatorByToken = async (t: unknown) => (goodToken(t) ? env.DB.prepare(
-  `SELECT m.*, k.title, k.brief, k.needs_policy, k.needs_draft, k.status campaign_status, ${STAGE_SQL} stage
+  `SELECT m.*, k.title, k.brief, k.needs_policy, k.needs_draft, k.needs_insurer, k.status campaign_status, ${STAGE_SQL} stage
    FROM mass_creators m JOIN mass_campaigns k ON k.id = m.campaign_id WHERE m.token = ? AND ${OPEN_LINK}`).bind(t).first() : null);
 
 // ------------------------------------------------------------------ registration
@@ -241,9 +243,9 @@ export async function register(joinToken: string, f: Record<string, any>): Promi
     }
     const r = `CR-${String(Number(k.next_ref) - 1).padStart(5, '0')}`;
     await t.prepare(
-      `INSERT INTO mass_creators (id, campaign_id, vendor_id, ref, token, name, phone, email, platform, handle, followers, category, city, state, language, consent_version, network_at, network_version)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? = 1 THEN now() END,?)`
-    ).bind(id, v.campaign_id, v.id, r, token, name, phone, email, platform, handle, followers, category, city, text(f.state, 80), text(f.language, 80), CONSENT_VERSION, f.network ? 1 : 0, f.network ? NETWORK_VERSION : null).run();
+      `INSERT INTO mass_creators (id, campaign_id, vendor_id, ref, token, name, phone, email, platform, handle, followers, category, city, state, language, contact_by, audience_place, consent_version, network_at, network_version)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? = 1 THEN now() END,?)`
+    ).bind(id, v.campaign_id, v.id, r, token, name, phone, email, platform, handle, followers, category, city, text(f.state, 80), text(f.language, 80), CONTACT_BY.includes(f.contact_by) ? f.contact_by : null, text(f.audience_place, 120), CONSENT_VERSION, f.network ? 1 : 0, f.network ? NETWORK_VERSION : null).run();
     await t.prepare("INSERT INTO mass_events (campaign_id, creator_id, actor_kind, action) VALUES (?,?,'creator','registered')").bind(v.campaign_id, id).run();
     if (f.network) await t.prepare("INSERT INTO mass_events (campaign_id, creator_id, actor_kind, action) VALUES (?,?,'creator','network_joined')").bind(v.campaign_id, id).run();
     return r;
@@ -264,6 +266,8 @@ export const TEAM_STEPS: Record<string, Step> = {
   policy_failed: { label: 'Policy not issued', set: "policy = 'failed', policy_at = now()", where: `${LIVE} AND m.client = 'approved' AND k.needs_policy = 1 AND m.policy IN ('none','applied')`, locked: true },
   draft_ok: { label: 'Approve draft', set: "draft = 'approved', draft_note = NULL", where: `${LIVE} AND m.draft = 'submitted'`, mail: 'mass_draft_ok' },
   draft_changes: { label: 'Ask for changes', set: "draft = 'changes', draft_note = ?", where: `${LIVE} AND m.draft = 'submitted'`, needs: 'reason', mail: 'mass_changes' },
+  insurer_ok: { label: 'Insurer approved the draft (write who and when)', set: 'insurer_at = now(), insurer_ref = ?, draft_note = NULL', where: `${LIVE} AND k.needs_insurer = 1 AND m.draft = 'approved' AND m.insurer_at IS NULL AND m.live_url IS NULL`, needs: 'reason', mail: 'mass_draft_ok' },
+  insurer_changes: { label: 'Insurer wants changes', set: "draft = 'changes', draft_note = ?", where: `${LIVE} AND k.needs_insurer = 1 AND m.draft = 'approved' AND m.insurer_at IS NULL AND m.live_url IS NULL`, needs: 'reason', mail: 'mass_changes' },
   live_ok: { label: 'Live post is correct and has the ad label', set: 'live_ok_at = now()', where: `${LIVE} AND m.live_url IS NOT NULL AND m.live_ok_at IS NULL` },
   live_bad: { label: 'Live link is wrong', set: 'live_url = NULL, live_at = NULL, views = NULL, likes = NULL, comments = NULL, disclosure = NULL, found_at = NULL, measured_at = NULL, measure_note = NULL, draft_note = ?', where: `${LIVE} AND m.live_url IS NOT NULL AND m.live_ok_at IS NULL`, needs: 'reason', mail: 'mass_live_bad' },
   // Putting mistakes right. The history keeps both the mistake and the correction.
@@ -283,7 +287,7 @@ export const MAX_BULK = 500;
 
 const COMPLETE = `UPDATE mass_creators m SET completed_at = now() FROM mass_campaigns k WHERE k.id = m.campaign_id AND m.campaign_id = ? AND m.id = ANY(?)
   AND m.completed_at IS NULL AND m.dropped_at IS NULL AND m.review = 'ok' AND m.client = 'approved' AND m.live_ok_at IS NOT NULL
-  AND (k.needs_policy = 0 OR m.policy = 'issued') AND (k.needs_draft = 0 OR m.draft = 'approved') RETURNING m.id`;
+  AND (k.needs_policy = 0 OR m.policy = 'issued') AND (k.needs_draft = 0 OR m.draft = 'approved') AND (k.needs_insurer = 0 OR m.insurer_at IS NOT NULL) RETURNING m.id`;
 
 async function run(steps: Record<string, Step>, campaignId: string, name: string, ids: string[], reason: unknown, actor: Actor, scope: Scope) {
   const step = Object.prototype.hasOwnProperty.call(steps, name) ? steps[name] : fail('Pick an action.');
@@ -308,7 +312,9 @@ async function run(steps: Record<string, Step>, campaignId: string, name: string
     if (fin.length) await log(t, campaignId, fin, { kind: actor.kind, id: actor.id }, 'completed', null);
     return { done, completed: fin.length };
   });
-  if (step.mail && out.done.length) await queue(out.done, step.mail, `${name}:${Date.now()}`);
+  // With an insurer in the chain, our own yes is not the go-ahead to post, so the creator isn't told yet.
+  const early = name === 'draft_ok' && Number(k.needs_insurer) === 1;
+  if (step.mail && !early && out.done.length) await queue(out.done, step.mail, `${name}:${Date.now()}`);
   return { changed: out.done.length, skipped: list.length - out.done.length, completed: out.completed };
 }
 /** Postgres array literal: works with both the real driver and the test one. */
@@ -377,7 +383,7 @@ export async function eraseCreator(campaignId: string, id: string, me: { id: str
   await env.DB.tx(async (t: any) => {
     const gone = `deleted-${id}`;
     const was = await t.prepare('SELECT creator_id FROM mass_creators WHERE id = ? AND campaign_id = ? FOR UPDATE').bind(id, campaignId).first();
-    const r = await t.prepare(`UPDATE mass_creators SET name = 'Deleted', phone = ?, email = ?, handle = ?, token = ?, followers = NULL, category = NULL, city = NULL, state = NULL, language = NULL, network_at = NULL, network_version = NULL, creator_id = NULL,
+    const r = await t.prepare(`UPDATE mass_creators SET name = 'Deleted', phone = ?, email = ?, handle = ?, token = ?, followers = NULL, category = NULL, city = NULL, state = NULL, language = NULL, contact_by = NULL, audience_place = NULL, insurer_ref = NULL, network_at = NULL, network_version = NULL, creator_id = NULL,
       draft_url = NULL, live_url = NULL, views = NULL, likes = NULL, comments = NULL, disclosure = NULL, found_at = NULL, measured_at = NULL, measure_note = NULL, draft_note = NULL, policy_ref = NULL, dropped_at = COALESCE(dropped_at, now()), drop_reason = 'Details deleted on request', moved_at = now()
       WHERE id = ? AND campaign_id = ? AND completed_at IS NULL AND paid_at IS NULL`).bind(gone, gone, gone, newToken(), id, campaignId).run();
     if (!r.meta.changes) fail('This creator is completed or paid, so accounting records must be kept. Check with your lawyer what can be deleted.');
@@ -571,6 +577,22 @@ export async function getCreator(campaignId: string, id: string, scope: Scope) {
   const [sc, sv] = scopeSql(scope);
   return env.DB.prepare(`SELECT m.*, v.code vendor_code, v.name vendor_name, ${STAGE_SQL} stage FROM mass_creators m JOIN mass_campaigns k ON k.id = m.campaign_id JOIN mass_vendors v ON v.id = m.vendor_id WHERE m.campaign_id = ? AND m.id = ?${sc}`).bind(campaignId, id, ...sv).first();
 }
+/** Conversion, typical waiting times and first-time approvals. Medians, so a few stuck people don't hide the normal pace. */
+export async function funnel(campaignId: string, scope: Scope) {
+  const [sc, sv] = scopeSql(scope);
+  const med = (a: string, b: string, as: string) => `percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM ${b} - ${a}) / 86400.0) FILTER (WHERE ${a} IS NOT NULL AND ${b} IS NOT NULL AND ${b} >= ${a}) ${as}`;
+  const r: any = await env.DB.prepare(`SELECT COUNT(*) registered, COUNT(*) FILTER (WHERE m.review = 'ok') eligible, COUNT(*) FILTER (WHERE m.client = 'approved') approved, COUNT(*) FILTER (WHERE m.client = 'approved' AND m.policy = 'issued') issued, COUNT(m.live_at) FILTER (WHERE m.client = 'approved') posted, COUNT(m.completed_at) completed,
+      COUNT(*) FILTER (WHERE m.dropped_at IS NOT NULL AND m.review <> 'rejected' AND m.client IS DISTINCT FROM 'rejected') dropped, COUNT(*) FILTER (WHERE m.review = 'rejected' OR m.client = 'rejected') rejected,
+      ${med('m.created_at', 'm.reviewed_at', 'd_check')}, ${med('m.reviewed_at', 'm.client_at', 'd_client')}, ${med('m.client_at', "(CASE WHEN m.policy = 'issued' THEN m.policy_at END)", 'd_policy')}, ${med('m.client_at', 'm.live_at', 'd_live')}, ${med('m.created_at', 'm.completed_at', 'd_all')}
+     FROM mass_creators m WHERE m.campaign_id = ? AND m.phone NOT LIKE 'deleted-%'${sc}`).bind(campaignId, ...sv).first();
+  const d: any = await env.DB.prepare(`SELECT COUNT(*) n, COUNT(*) FILTER (WHERE NOT q.redo) first_time FROM (SELECT m.id, EXISTS (SELECT 1 FROM mass_events e WHERE e.creator_id = m.id AND e.action IN ('draft_changes','insurer_changes')) redo
+     FROM mass_creators m JOIN mass_campaigns k ON k.id = m.campaign_id WHERE m.campaign_id = ? AND m.draft = 'approved' AND (k.needs_insurer = 0 OR m.insurer_at IS NOT NULL)${sc}) q`).bind(campaignId, ...sv).first();
+  const x = Object.fromEntries(Object.entries(r).map(([a, b]) => [a, b == null ? null : Number(b)])) as Record<string, number | null>;
+  // People still on their way count at the rate of those already settled. Too few settled: no estimate.
+  const settled = x.completed! + x.dropped! + x.rejected!, rate = settled ? x.completed! / settled : 0;
+  const k = await getCampaign(campaignId), gap = Number(k?.target || 0) - x.completed! - (x.registered! - settled) * rate;
+  return { ...x, needMore: settled >= 20 && rate > 0 ? Math.max(0, Math.ceil(gap / rate)) : null, drafts: Number(d.n), firstTime: Number(d.first_time) } as any;
+}
 export async function vendorBoard(campaignId: string, scope: Scope) {
   return (await env.DB.prepare(
     `SELECT v.*, t.name manager_name, t.email manager_email,
@@ -632,12 +654,17 @@ export async function massReminders(ms = 20_000): Promise<string> {
   const r = await env.DB.prepare(
     `INSERT INTO notifications (channel, to_kind, to_id, to_address, template, payload, dedupe_key, status)
      SELECT 'email', 'creator', q.id, q.email, 'mass_reminder', jsonb_build_object('name', q.name, 'title', q.title, 'ref', q.ref, 'token', q.token, 'stage', q.stage), 'mass:' || q.id || ':remind:' || q.stage || ':' || to_char(now(), 'YYYY-MM-DD'), 'queued'
-     FROM (SELECT m.*, k.title, ${STAGE_SQL} stage FROM mass_creators m JOIN mass_campaigns k ON k.id = m.campaign_id WHERE k.status = 'open' AND m.moved_at < now() - interval '2 days') q
-     WHERE q.stage IN ('draft','post')
+     FROM (SELECT m.*, k.title, ${STAGE_SQL} stage FROM mass_creators m JOIN mass_campaigns k ON k.id = m.campaign_id WHERE k.status = 'open' AND m.moved_at < now() - interval '2 days' AND (k.needs_policy = 0 OR k.clearance_at IS NOT NULL OR m.policy = 'issued')) q
+     WHERE (q.stage IN ('draft','post') OR (q.stage = 'policy' AND q.policy <> 'failed'))
        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.to_id = q.id AND n.template = 'mass_reminder' AND n.created_at > now() - interval '3 days')
        AND (SELECT COUNT(*) FROM notifications n WHERE n.to_id = q.id AND n.template = 'mass_reminder') < 4
      ON CONFLICT (dedupe_key) DO NOTHING`
   ).run();
+  // The client hears once a day while creators have waited more than 24 hours for a decision.
+  await env.DB.prepare(`INSERT INTO notifications (channel, to_kind, to_id, to_address, template, payload, dedupe_key, status)
+    SELECT 'email', 'brand', k.id, k.client_email, 'mass_client', jsonb_build_object('title', k.title, 'token', k.client_token), 'mass:' || k.id || ':client-wait:' || to_char(now(), 'YYYY-MM-DD'), 'queued'
+    FROM mass_campaigns k WHERE k.status = 'open' AND k.client_email IS NOT NULL AND EXISTS (SELECT 1 FROM mass_creators m WHERE m.campaign_id = k.id AND m.review = 'ok' AND m.client IS NULL AND m.dropped_at IS NULL AND m.reviewed_at < now() - interval '24 hours')
+    ON CONFLICT (dedupe_key) DO NOTHING`).run();
   // An email that failed (provider down, for example) is tried again, up to 3 times in 3 days.
   await env.DB.prepare("UPDATE notifications SET status = 'queued' WHERE status = 'failed' AND template LIKE 'mass\\_%' AND attempts < 3 AND created_at > now() - interval '3 days'").run();
   await linkNetwork().catch((e) => logError('mass.network', e));

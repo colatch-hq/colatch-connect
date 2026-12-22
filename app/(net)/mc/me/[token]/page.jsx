@@ -57,7 +57,7 @@ export default async function Page({ params, searchParams }) {
     ["Registered", true],
     ["Profile approved", m.client === "approved"],
     ...(Number(m.needs_policy) ? [["Next step with the Colatch team", m.policy === "issued"]] : []),
-    ...(Number(m.needs_draft) ? [["Draft approved", m.draft === "approved"]] : []),
+    ...(Number(m.needs_draft) ? [["Draft approved", m.draft === "approved" && (!Number(m.needs_insurer) || !!m.insurer_at)]] : []),
     ["Posted and checked", !!m.live_ok_at],
     ["Paid", !!m.paid_at],
   ];

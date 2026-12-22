@@ -1,7 +1,7 @@
 import { STAGE_LABEL } from "@/lib/net/mass";
 import { Pill } from "@/components/ui";
 
-const TONE = { check: "mine", client: "wait", policy: "wait", draft: "wait", draft_check: "mine", post: "wait", live_check: "mine", completed: "done", paid: "gold", rejected: "off", dropped: "off" };
+const TONE = { check: "mine", client: "wait", policy: "wait", draft: "wait", draft_check: "mine", insurer: "wait", post: "wait", live_check: "mine", completed: "done", paid: "gold", rejected: "off", dropped: "off" };
 export const StagePill = ({ stage }) => <Pill tone={TONE[stage] || "quiet"}>{STAGE_LABEL[stage] || stage}</Pill>;
 
 export const STATUS = { setup: ["wait", "Setting up"], open: ["done", "Open"], paused: ["quiet", "Paused"], closed: ["off", "Closed"] };
