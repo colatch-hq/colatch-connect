@@ -115,6 +115,7 @@ export default async function Page({ params, searchParams }) {
   const esc = (s) => String(s).replace(/</g, "&lt;");
   const hidden = (a) => <><input type="hidden" name="id" value={id} /><input type="hidden" name="action" value={a} /></>;
   const aud = formatAudience(c.audience);
+  const ins = typeof c.insights === "string" ? JSON.parse(c.insights) : c.insights;
   const [platforms, record] = await Promise.all([creatorPlatforms(env, id), campaignRecord(id).catch(() => [])]);
   const canEdit = can(me.role, "shortlist");
   // Private shipping address for product seeding: shown to team members who run deals, never to brands.
@@ -227,6 +228,17 @@ export default async function Page({ params, searchParams }) {
               {review?.summary && <p className="small" style={{ margin: 0 }}><b>Latest review:</b> {review.summary}</p>}
               {c.bio ? <p className="muted" style={{ whiteSpace: "pre-line", margin: 0 }}>{c.bio}</p> : <p className="hint" style={{ margin: 0 }}>No bio yet.{ig ? " Refresh from Instagram to pull it." : ""}</p>}
             </div>
+          </Card>
+        </Section>
+
+        <Section id="social" title="Social numbers" sub={c.last_synced_at ? `From Instagram, updated ${day(c.last_synced_at)}` : c.followers != null || c.avg_views ? "Typed in or from a sheet. Not checked with Instagram yet." : "No numbers yet."}>
+          <Card>
+            <dl className="cx-soc">
+              {[["Followers", c.followers], ["Average reel views", c.avg_views], ["Average likes", c.avg_likes], ["Average comments", c.avg_comments], ["Posts", c.media_count]].map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v != null ? compact(Math.round(Number(v))) : "—"}</dd></div>)}
+            </dl>
+            {ins ? <><h3 className="cx-soch">Shared by the creator, last {ins.days} days</h3><dl className="cx-soc">
+              {[["Profile visits", ins.profile_views], ["People reached", ins.reach], ["Total views", ins.views], ["People who engaged", ins.accounts_engaged]].filter(([, v]) => v != null).map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{compact(v)}</dd></div>)}</dl></>
+              : <p className="hint" style={{ margin: "14px 0 0" }}>Profile visits and reach are private on Instagram. They appear here once the creator connects their Instagram from their Colatch profile.</p>}
           </Card>
         </Section>
 

@@ -172,7 +172,7 @@ export default async function Page({ searchParams }) {
   const poolN = aiAsked ? Number((await env.DB.prepare(`SELECT COUNT(*) n FROM creators WHERE ${where.join(" AND ")}`).bind(...args).first().catch(() => null))?.n ?? -1) : -1;
   const ai = aiAsked ? await interpret(fields, { actor: me.id, pool: poolN }).catch(() => null) : null;
   if (ai) { const w = whereFor(ai.filters); where.push(...w.where); args.push(...w.args); }
-  const order = sort === "er" ? "engagement_rate DESC NULLS LAST" : sort === "quality" ? "quality_score DESC NULLS LAST" : sort === "new" ? "created_at DESC" : "followers DESC NULLS LAST";
+  const order = sort === "er" ? "engagement_rate DESC NULLS LAST" : sort === "views" ? "avg_views DESC NULLS LAST" : sort === "quality" ? "quality_score DESC NULLS LAST" : sort === "new" ? "created_at DESC" : "followers DESC NULLS LAST";
   let rows = [];
   let total = 0;
   let dbErr = "";
@@ -257,7 +257,7 @@ export default async function Page({ searchParams }) {
   };
   const asTable = u.view === "table";
   const viewHref = (v) => { const sp = new URLSearchParams(sortHref(sort).split("?")[1] || ""); sp.delete("view"); if (v === "table") sp.set("view", "table"); const qs = sp.toString(); return `/team/creators${qs ? `?${qs}` : ""}#finder`; };
-  const SORTS = [["followers", "Biggest first"], ["er", "Best engagement"], ["quality", "Best quality score"], ["new", "Newest"]];
+  const SORTS = [["followers", "Biggest first"], ["er", "Best engagement"], ["views", "Most viewed"], ["quality", "Best quality score"], ["new", "Newest"]];
   const TIERS = ["Nano", "Micro", "Mid", "Macro", "Mega"];
   // The size bar covers every creator it describes: the whole database (read-only roll-up) when nothing is
   // filtered, otherwise every row in this list. Creators without a follower count get their own "Size not known" part.
@@ -284,13 +284,14 @@ export default async function Page({ searchParams }) {
     </>) },
     { key: "city", label: "City", render: (c) => c.city || <span className="muted">—</span> },
     { key: "followers", label: "Followers", num: true, primary: true, render: (c) => compact(c.followers) },
+    { key: "views", label: "Avg views", num: true, render: (c) => (c.avg_views > 0 ? compact(Math.round(c.avg_views)) : <span className="muted">—</span>) },
     { key: "er", label: "Engagement", num: true, render: (c) => { const b = erBand(c.engagement_rate, c.followers); return c.engagement_rate != null ? <span className={`pill ${b.tone}`}>{c.engagement_rate}%</span> : <span className="muted">—</span>; } },
     { key: "quality", label: "Quality", num: true, render: (c) => c.quality_score ?? <span className="muted" title="Not reviewed yet">—</span> },
     { key: "rate", label: "Reel rate", num: true, render: (c) => (c.rate_reel ? inrFull(c.rate_reel) : <span className="muted">—</span>) },
     { key: "status", label: "Status", render: (c) => <Pill>{creatorStatusLabel(c.status)}</Pill> },
   ];
   // A column where nobody on this page has a value is only noise, so it is left out until there is something to show.
-  const has = { talent: (c) => c.niche || c.skills || pf[c.id]?.length || audienceSummary(c), city: (c) => c.city, er: (c) => c.engagement_rate != null, quality: (c) => c.quality_score != null, rate: (c) => c.rate_reel, status: (c) => (c.status || "new") !== "new" };
+  const has = { talent: (c) => c.niche || c.skills || pf[c.id]?.length || audienceSummary(c), city: (c) => c.city, views: (c) => c.avg_views > 0, er: (c) => c.engagement_rate != null, quality: (c) => c.quality_score != null, rate: (c) => c.rate_reel, status: (c) => (c.status || "new") !== "new" };
   const shownCols = columns.filter((c) => !has[c.key] || pg.rows.some(has[c.key]));
   const activeFilters = [fields.talent, fields.name, fields.city, fields.language, fields.followers, q, fGender, u.er, fStatus, fAud, fACity, fAge, fLike, fNet].filter(Boolean).length + (fPf.length ? 1 : 0);
   const moreOpen = Boolean(fGender || u.er || fStatus || fAud || fACity || fAge || fPf.length || fLike || fNet);
@@ -385,7 +386,7 @@ export default async function Page({ searchParams }) {
           </form>
         )}
         {pg.rows.length > 0 && !asTable && !seed && <ul className="cx-people" aria-label="Creators">{pg.rows.map((c) => {
-          const facts = [c.network_at && "In the network", has.talent(c) && (c.niche || c.skills || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", "), c.city, c.engagement_rate != null && `${c.engagement_rate}% engagement`, c.rate_reel && `${inrFull(c.rate_reel)} a reel`, c.quality_score != null && `Quality ${c.quality_score}`].filter(Boolean);
+          const facts = [c.network_at && "In the network", has.talent(c) && (c.niche || c.skills || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", "), c.city, c.avg_views > 0 && `${compact(Math.round(c.avg_views))} avg views`, c.engagement_rate != null && `${c.engagement_rate}% engagement`, c.rate_reel && `${inrFull(c.rate_reel)} a reel`, c.quality_score != null && `Quality ${c.quality_score}`].filter(Boolean);
           return (
             <li key={c.id} className="cx-person">
               {targets.length > 0 && <label className="cx-pick" title="Tick to add to a campaign shortlist"><input type="checkbox" name="ids" value={c.id} form="bulk-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>}

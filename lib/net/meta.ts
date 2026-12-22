@@ -15,7 +15,7 @@
  * on Colatch's own creators table.
  */
 
-const GRAPH = 'https://graph.facebook.com/v21.0';
+const GRAPH = 'https://graph.facebook.com/v26.0';
 
 export function metaReady(env: Env): boolean {
   return Boolean(env.META_ACCESS_TOKEN && env.META_IG_USER_ID);
@@ -34,6 +34,8 @@ export interface IgMedia {
   media_type?: string;
   media_product_type?: string;
   like_count?: number;
+  /** Reels only, and only when Instagram shares it. Paid and organic views together. */
+  view_count?: number;
   comments_count?: number;
   timestamp?: string;
   permalink?: string;
@@ -50,6 +52,7 @@ export interface IgProfile {
   media_count: number;
   avg_likes: number;
   avg_comments: number;
+  avg_views: number | null; // recent reels; null when Instagram shares no views
   engagement_rate: number; // percent
   posts_per_week: number;
   reel_share: number;      // 0..1 of recent posts that are reels
@@ -73,12 +76,14 @@ export async function lookupProfile(env: Env, rawHandle: string): Promise<IgProf
   if (!metaReady(env)) throw new Error('Instagram is not connected yet. Add META_ACCESS_TOKEN and META_IG_USER_ID in Cloudflare.');
   const handle = cleanHandle(rawHandle);
   if (!/^[a-z0-9._]{1,30}$/.test(handle)) throw new Error('That does not look like an Instagram handle.');
-  const fields =
+  const fields = (views: boolean) =>
     `business_discovery.username(${handle}){username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,` +
-    `media.limit(24){id,caption,media_type,media_product_type,like_count,comments_count,timestamp,permalink}}`;
+    `media.limit(24){id,caption,media_type,media_product_type,like_count,comments_count,${views ? 'view_count,' : ''}timestamp,permalink}}`;
+  const ask = (views: boolean) => graph<any>(`/${env.META_IG_USER_ID}?fields=${encodeURIComponent(fields(views))}`, env);
   let data: any;
   try {
-    data = await graph<any>(`/${env.META_IG_USER_ID}?fields=${encodeURIComponent(fields)}`, env);
+    // If this connection isn't allowed to read views, everything else still comes through.
+    data = await ask(true).catch((e) => { if (/view_count/.test(String(e?.message))) return ask(false); throw e; });
   } catch (e) {
     const m = e instanceof Error ? e.message : '';
     if (/cannot be found|does not exist|Invalid user id|not a business/i.test(m))
@@ -88,7 +93,9 @@ export async function lookupProfile(env: Env, rawHandle: string): Promise<IgProf
   const bd = data.business_discovery || {};
   const recent: IgMedia[] = bd.media?.data ?? [];
   const followers = Number(bd.followers_count || 0);
-  const likes = recent.map((m) => m.like_count ?? 0);
+  // A creator can hide likes; hidden is not zero, so those posts are left out of the average.
+  const likes = recent.filter((m) => m.like_count != null).map((m) => Number(m.like_count));
+  const views = recent.filter((m) => m.media_product_type === 'REELS' && m.view_count != null).slice(0, 12).map((m) => Number(m.view_count));
   const comments = recent.map((m) => m.comments_count ?? 0);
   const avg = (a: number[]) => (a.length ? a.reduce((s, n) => s + n, 0) / a.length : 0);
   const avg_likes = avg(likes);
@@ -111,6 +118,7 @@ export async function lookupProfile(env: Env, rawHandle: string): Promise<IgProf
     media_count: Number(bd.media_count || 0),
     avg_likes: Math.round(avg_likes),
     avg_comments: Math.round(avg_comments),
+    avg_views: views.length ? Math.round(avg(views)) : null,
     engagement_rate: Math.round(er * 100) / 100,
     posts_per_week: Math.round(ppw * 10) / 10,
     reel_share: recent.length ? reels / recent.length : 0,

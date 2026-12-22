@@ -39,9 +39,9 @@ export async function syncPhotos(budgetMs = 40_000, only = ''): Promise<PhotoRun
         const p = await lookupProfile(env as any, c.handle);
         const pic = p.profile_pic ? (await copyProfilePhoto(c.id, p.profile_pic)) || p.profile_pic : null;
         // The team's own name, city, rates and notes stay as they are.
-        await env.DB.prepare(`UPDATE creators SET profile_pic = COALESCE(?, profile_pic), followers = ?, following = ?, media_count = ?, avg_likes = ?, avg_comments = ?, engagement_rate = ?,
+        await env.DB.prepare(`UPDATE creators SET profile_pic = COALESCE(?, profile_pic), followers = ?, following = ?, media_count = ?, avg_likes = ?, avg_comments = ?, avg_views = COALESCE(?, avg_views), engagement_rate = ?,
           bio = COALESCE(?, bio), tier = ?, ig_note = NULL, metrics_source = 'business_discovery', last_synced_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
-          .bind(pic, p.followers, p.following, p.media_count, p.avg_likes, p.avg_comments, p.engagement_rate, p.bio, tierFor(p.followers), c.id).run();
+          .bind(pic, p.followers, p.following, p.media_count, p.avg_likes, p.avg_comments, p.avg_views, p.engagement_rate, p.bio, tierFor(p.followers), c.id).run();
         if (pic && c.profile_pic && c.profile_pic !== pic) await deleteBlob(c.profile_pic);
         done++;
       } catch (e: any) {
