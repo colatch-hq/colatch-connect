@@ -650,3 +650,4 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
   .cx .cx-person__m{grid-column:2/-1;margin-top:4px}
   .cx-person .cx-pick{position:static;grid-column:1;grid-row:3}
 }
+.net .cx .ai-sugg .chip{display:inline-flex;align-items:center;gap:6px;height:auto;min-height:32px;padding:4px 12px;border-radius:99px}
