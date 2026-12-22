@@ -1,4 +1,4 @@
-// Team › Discovery agent. Type a brief, the agent searches the public web with Claude, confirms handles through the
+// Team › Discovery agent. Type a brief, the agent searches the public web with ChatGPT, confirms handles through the
 // official Instagram and YouTube APIs, and queues candidates here. Nothing reaches Creators until someone approves it.
 // All logic lives in lib/net/discovery.ts.
 import { redirect } from "next/navigation";
@@ -118,7 +118,7 @@ export default async function Page({ searchParams }) {
   return (
     <TeamShell active="discovery" email={me.email} role={me.role}>
       <PageHead eyebrow="Marketplace · Discover creators" title="Find <b>new creators</b> online."
-        sub="Describe who you need. The agent searches the public web with Claude, checks each handle through Instagram's and YouTube's official APIs, and puts them here for you to approve. Nothing is added to Creators until a person clicks Approve." />
+        sub="Describe who you need. The agent searches the public web with ChatGPT, checks each handle through Instagram's and YouTube's official APIs, and puts them here for you to approve. Nothing is added to Creators until a person clicks Approve." />
       <Flash sp={searchParams} />
       {camp && <div className="note good">For campaign <a className="link" href={`/team/campaigns/${camp.id}`}><b>{camp.title}</b>{camp.brand ? ` · ${camp.brand}` : ""}</a>: creators you approve here also go straight onto its client shortlist.</div>}
       <Kpis label="Discovery at a glance" items={[
@@ -130,7 +130,7 @@ export default async function Page({ searchParams }) {
       <div className="cx-grid">
         <div className="cx-stack">
           <Card title="New search">
-            {!cfg && <p className="note bad">Add the Claude key in <a href="/team/admin/ai">Admin › Claude AI</a> first. The agent uses Claude to read the web.</p>}
+            {!cfg && <p className="note bad">Add the ChatGPT key in <a href="/team/admin/ai">Admin › AI key</a> first. The agent uses it to read the web.</p>}
             {off && <p className="note bad">The Discovery agent is switched off.</p>}
             <form action={run}>
               {campHidden}
@@ -205,7 +205,7 @@ export default async function Page({ searchParams }) {
         <div className="cx-stack">
           <Card title="Data sources">
             <div className="cx-list">
-              <div className="cx-li"><div className="cx-grow"><b>Public web</b><small>Claude web search. Instagram, Facebook, YouTube, TikTok and Threads pages are excluded ({BLOCKED_DOMAINS.length} sites).</small></div><span className="cx-end"><Pill tone={cfg ? "done" : "out"}>{cfg ? "On" : "Needs key"}</Pill></span></div>
+              <div className="cx-li"><div className="cx-grow"><b>Public web</b><small>AI web search. Instagram, Facebook, YouTube, TikTok and Threads pages are excluded ({BLOCKED_DOMAINS.length} sites).</small></div><span className="cx-end"><Pill tone={cfg ? "done" : "out"}>{cfg ? "On" : "Needs key"}</Pill></span></div>
               <div className="cx-li"><div className="cx-grow"><b>Instagram check</b><small>Meta Business Discovery from Colatch's business account. Public Business and Creator accounts only.</small></div><span className="cx-end"><Pill tone={ig ? "done" : "out"}>{ig ? "On" : "Not connected"}</Pill></span></div>
               <div className="cx-li"><div className="cx-grow"><b>YouTube check</b><small>YouTube Data API. Numbers are cleared after 30 days, as YouTube requires.</small></div><span className="cx-end"><Pill tone={yt ? "done" : "out"}>{yt ? "On" : "Not connected"}</Pill></span></div>
             </div>

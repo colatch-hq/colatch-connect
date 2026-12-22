@@ -144,7 +144,7 @@ export default async function Page({ searchParams }) {
   const onceKey = cookies().get(KEY_COOKIE)?.value || null;
   const inv = await getProfile();
   const CONN = [
-    ["Claude AI", "Smart search, brief reading, Discover", null, "/team/admin/ai"],
+    ["ChatGPT", "Smart search, brief reading, Discover", null, "/team/admin/ai"],
     ["Email (Resend)", "Notifications, reminders, password resets", Boolean(env.RESEND_API_KEY), "RESEND_API_KEY, EMAIL_FROM"],
     ["Instagram data (Meta)", "Follower lookups, public post likes and comments, #ad check", metaReady(env), "META_ACCESS_TOKEN, META_IG_USER_ID"],
     ["Creator Instagram connect", "Real audience split and post views, with the creator's permission", igLoginReady(), "IG_APP_ID, IG_APP_SECRET"],

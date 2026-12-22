@@ -342,7 +342,7 @@ export default async function Page({ searchParams }) {
         <datalist id="cities">{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
         {ai && (
           <div className="ai-read tr-gap" data-testid="ai-read" id="understood">
-            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : ai.mode === "rules" ? "Understood instantly" : "Read by Claude"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
+            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : ai.mode === "rules" ? "Understood instantly" : "Read by AI"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
             <div className="chips">
               {ai.filters.niches.length > 0 && <span className="tag">Talent: {ai.filters.niches.join(", ")}</span>}
               {ai.filters.names.length > 0 && <span className="tag">Name: {ai.filters.names.join(", ")}</span>}
@@ -351,7 +351,7 @@ export default async function Page({ searchParams }) {
               {fGender && <span className="tag">Gender: {fGender}</span>}
               {(ai.filters.followersMin != null || ai.filters.followersMax != null) && <span className="tag">Followers: {ai.filters.followersMin != null && ai.filters.followersMax != null ? `${fmtN(ai.filters.followersMin)} to ${fmtN(ai.filters.followersMax)}` : ai.filters.followersMin != null ? `${fmtN(ai.filters.followersMin)} and up` : `up to ${fmtN(ai.filters.followersMax)}`}</span>}
             </div>
-            {ai.note && <p className="hint" style={{ margin: "8px 0 0" }}>{ai.note}{(me.role === "owner" || me.role === "admin") && ai.mode === "keyword" ? <> <a className="link" href="/team/admin/ai">Set up Claude</a></> : null}</p>}
+            {ai.note && <p className="hint" style={{ margin: "8px 0 0" }}>{ai.note}{(me.role === "owner" || me.role === "admin") && ai.mode === "keyword" ? <> <a className="link" href="/team/admin/ai">Set up AI</a></> : null}</p>}
             {sugg.length > 0 && <div className="ai-sugg"><span className="hint">Widen the search:</span>{sugg.map((s) => <a key={s.label} className="chip" href={addHref(s.add)}>{s.label} <b>+{s.extra.toLocaleString("en-IN")}</b></a>)}</div>}
           </div>
         )}

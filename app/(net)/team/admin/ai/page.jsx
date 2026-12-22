@@ -1,16 +1,16 @@
-// Admin › Claude AI: owners and admins paste the Anthropic key here instead of in code or Vercel.
+// Admin › AI key: owners and admins paste the ChatGPT (OpenAI) key here instead of in code or Vercel.
 // The key is tested before it is saved, stored encrypted (lib/net/aikey.ts) and never shown again, only its last 4 characters.
 import { redirect } from "next/navigation";
 import TeamShell from "../../../_ui/TeamShell";
 import Flash, { flashUrl } from "../../../_ui/flash";
 import { requireTeam } from "../../_guard";
 import { audit } from "@/lib/net/security";
-import { aiStatus, saveKey, removeKey, setModel, testKey, markTested, claudeConfig, keyProblem, modelOk, usageSummary, hasStrongSecret, MODELS, DEFAULT_MODEL } from "@/lib/net/aikey";
+import { NAMES, providerOf, aiStatus, saveKey, removeKey, setModel, testKey, markTested, claudeConfig, keyProblem, modelOk, usageSummary, hasStrongSecret, MODELS, DEFAULT_MODEL } from "@/lib/net/aikey";
 import { env } from "@/lib/net/env";
 import { checkLogin, TOO_MANY } from "../../../reset/_lib";
 import { PageHead, Card, Pill, Kpis } from "@/components/cx/parts";
 
-export const metadata = { title: "Claude AI", robots: { index: false, follow: false } };
+export const metadata = { title: "AI key", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 const BACK = "/team/admin/ai";
 
@@ -38,7 +38,7 @@ async function save(fd) {
   if (err) redirect(flashUrl(BACK, "err", `Not saved. ${err}`));
   await saveKey(key, model, me.email);
   await audit({ kind: "team", id: me.id }, "ai.key_saved", "app_setting", "ai_claude", { model, last4: key.slice(-4) });
-  redirect(flashUrl(BACK, "ok", "Key tested and saved. Creator search and brief reading now use Claude."));
+  redirect(flashUrl(BACK, "ok", `Key tested and saved. Creator search, brief reading and Discover now use ${NAMES[providerOf(key)]}.`));
 }
 
 async function test() {
@@ -49,7 +49,7 @@ async function test() {
   const err = await testKey(cfg.key, cfg.model);
   if (err) redirect(flashUrl(BACK, "err", err));
   await markTested();
-  redirect(flashUrl(BACK, "ok", `Claude answered (${cfg.model}).`));
+  redirect(flashUrl(BACK, "ok", `${NAMES[providerOf(cfg.key)]} answered (${cfg.model}).`));
 }
 
 async function changeModel(fd) {
@@ -92,10 +92,10 @@ export default async function Page({ searchParams }) {
   );
   return (
     <TeamShell active="admin" email={me.email} role={me.role}>
-      <PageHead eyebrow="Admin · Claude AI" title="Claude <b>AI key</b>."
+      <PageHead eyebrow="Admin · AI key" title="ChatGPT <b>AI key</b>."
         sub="Turns on smart search for unusual words, brief reading from pasted WhatsApp messages, and Discover creators. Everyday creator search (cities, languages, follower ranges, voice) already works without it. Only owners and admins see this page; the key is tested before saving, stored encrypted, and never shown again." />
       <Flash sp={searchParams} />
-      <Kpis label="Claude at a glance" items={[
+      <Kpis label="AI at a glance" items={[
         { label: "Status", value: live ? "On" : "Not set up", foot: st.source === "settings" ? `key ending ${st.last4}` : st.source === "env" ? `Vercel setting, ending ${st.last4}` : "add the key below", feat: live },
         { label: "Calls today", value: num(use.today), foot: `limit ${num(use.caps.platform)} a day · ${num(use.caps.perUser)} per person` },
         { label: "Calls, 30 days", value: num(t.n), foot: `${num(t.failed)} failed` },
@@ -105,16 +105,16 @@ export default async function Page({ searchParams }) {
       <div className="cx-grid">
         <div className="cx-stack">
           <Card title={st.source === "settings" ? "Replace the key" : "Add the key"}>
-            {!st.strongSecret && <p className="note bad">Saving is switched off until <b>SETTINGS_ENCRYPTION_KEY</b> is added in Vercel (Settings → Environment Variables, a random value of 32+ characters, for Production and Preview), then redeployed. It keeps the Claude key locked even if the database password changes.</p>}
-            {st.unreadable && <p className="note bad">The saved key can't be read any more (the encryption secret changed). Claude is off until you paste it again. We never fall back to a different key silently.</p>}
+            {!st.strongSecret && <p className="note bad">Saving is switched off until <b>SETTINGS_ENCRYPTION_KEY</b> is added in Vercel (Settings → Environment Variables, a random value of 32+ characters, for Production and Preview), then redeployed. It keeps the AI key locked even if the database password changes.</p>}
+            {st.unreadable && <p className="note bad">The saved key can't be read any more (the encryption secret changed). AI is off until you paste it again. We never fall back to a different key silently.</p>}
             <form action={save}>
-              <div className="fld"><label htmlFor="ai-key">Anthropic API key</label>
-                <input id="ai-key" name="key" type="password" autoComplete="off" spellCheck={false} required placeholder="sk-ant-…" /></div>
+              <div className="fld"><label htmlFor="ai-key">OpenAI API key</label>
+                <input id="ai-key" name="key" type="password" autoComplete="off" spellCheck={false} required placeholder="sk-…" /></div>
               <div className="fld" style={{ marginTop: 12 }}><label htmlFor="ai-model">Model</label>
                 <select id="ai-model" name="model" defaultValue={st.model}>{MODELS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div>
               {pwField("ai-pw-save")}
               <button className="btn plum" style={{ marginTop: 16 }} disabled={!st.strongSecret}>Test and save</button>
-              <p className="hint" style={{ marginTop: 12 }}>Get a key at console.anthropic.com → API keys. We check the key with Anthropic and send one tiny test message first; if either fails, nothing is saved and the current key keeps working. Tip: give Colatch its own Anthropic workspace with a monthly spend limit.</p>
+              <p className="hint" style={{ marginTop: 12 }}>Get a key at platform.openai.com → API keys. API use is billed separately from a ChatGPT Plus or Business plan, so add credit there first. We send one tiny test message; if it fails, nothing is saved and the current key keeps working. Tip: give Colatch its own OpenAI project with a monthly budget. A Claude key also works here.</p>
             </form>
           </Card>
           <Card title="Recent calls">
@@ -128,7 +128,7 @@ export default async function Page({ searchParams }) {
         <div className="cx-stack">
           <Card title="Current key">
             <div className="cx-list">
-              <div className="cx-li"><div className="cx-grow"><b>Key</b><small>{st.source === "settings" ? `Saved here, ending ${st.last4}` : st.source === "env" ? `From the Vercel setting ANTHROPIC_API_KEY, ending ${st.last4}` : "None"}</small></div><span className="cx-end"><Pill tone={live ? "done" : "out"}>{live ? "On" : "Off"}</Pill></span></div>
+              <div className="cx-li"><div className="cx-grow"><b>Key</b><small>{st.source === "settings" ? `Saved here, ending ${st.last4}` : st.source === "env" ? `From a Vercel setting, ending ${st.last4}` : "None"}</small></div><span className="cx-end"><Pill tone={live ? "done" : "out"}>{live ? "On" : "Off"}</Pill></span></div>
               <div className="cx-li"><div className="cx-grow"><b>Model</b><small>{st.model}</small></div></div>
               <div className="cx-li"><div className="cx-grow"><b>Encryption</b><small>{st.strongSecret ? (st.boxVersion === 1 ? "Dedicated secret set; the key upgrades on next use" : "Dedicated secret (SETTINGS_ENCRYPTION_KEY)") : "Not set up yet"}</small></div><span className="cx-end"><Pill tone={st.strongSecret ? "done" : "out"}>{st.strongSecret ? "Strong" : "Missing"}</Pill></span></div>
               <div className="cx-li"><div className="cx-grow"><b>Saved</b><small>{when(st.savedAt)}</small></div></div>
