@@ -92,7 +92,7 @@ export default async function Page({ searchParams }) {
   );
   return (
     <TeamShell active="admin" email={me.email} role={me.role}>
-      <PageHead eyebrow="Admin · AI key" title="ChatGPT <b>AI key</b>."
+      <PageHead eyebrow="Admin · AI key" title="<b>AI key</b>."
         sub="Turns on smart search for unusual words, brief reading from pasted WhatsApp messages, and Discover creators. Everyday creator search (cities, languages, follower ranges, voice) already works without it. Only owners and admins see this page; the key is tested before saving, stored encrypted, and never shown again." />
       <Flash sp={searchParams} />
       <Kpis label="AI at a glance" items={[
@@ -108,13 +108,13 @@ export default async function Page({ searchParams }) {
             {!st.strongSecret && <p className="note bad">Saving is switched off until <b>SETTINGS_ENCRYPTION_KEY</b> is added in Vercel (Settings → Environment Variables, a random value of 32+ characters, for Production and Preview), then redeployed. It keeps the AI key locked even if the database password changes.</p>}
             {st.unreadable && <p className="note bad">The saved key can't be read any more (the encryption secret changed). AI is off until you paste it again. We never fall back to a different key silently.</p>}
             <form action={save}>
-              <div className="fld"><label htmlFor="ai-key">OpenAI API key</label>
-                <input id="ai-key" name="key" type="password" autoComplete="off" spellCheck={false} required placeholder="sk-…" /></div>
+              <div className="fld"><label htmlFor="ai-key">Claude or ChatGPT API key</label>
+                <input id="ai-key" name="key" type="password" autoComplete="off" spellCheck={false} required placeholder="sk-ant-… or sk-…" /></div>
               <div className="fld" style={{ marginTop: 12 }}><label htmlFor="ai-model">Model</label>
                 <select id="ai-model" name="model" defaultValue={st.model}>{MODELS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div>
               {pwField("ai-pw-save")}
               <button className="btn plum" style={{ marginTop: 16 }} disabled={!st.strongSecret}>Test and save</button>
-              <p className="hint" style={{ marginTop: 12 }}>Get a key at platform.openai.com → API keys. API use is billed separately from a ChatGPT Plus or Business plan, so add credit there first. We send one tiny test message; if it fails, nothing is saved and the current key keeps working. Tip: give Colatch its own OpenAI project with a monthly budget. A Claude key also works here.</p>
+              <p className="hint" style={{ marginTop: 12 }}>Claude keys come from platform.claude.com, ChatGPT keys from platform.openai.com. Both are billed separately from the chat apps, so add credit there first. Pick a model that matches the key. We send one tiny test message; if it fails, nothing is saved and the current key keeps working.</p>
             </form>
           </Card>
           <Card title="Recent calls">

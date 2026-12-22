@@ -253,6 +253,8 @@ export default async function Page({ searchParams }) {
     const qs = sp.toString();
     return `/team/creators${qs ? `?${qs}` : ""}`;
   };
+  const asTable = u.view === "table";
+  const viewHref = (v) => { const sp = new URLSearchParams(sortHref(sort).split("?")[1] || ""); sp.delete("view"); if (v === "table") sp.set("view", "table"); const qs = sp.toString(); return `/team/creators${qs ? `?${qs}` : ""}#finder`; };
   const SORTS = [["followers", "Biggest first"], ["er", "Best engagement"], ["quality", "Best quality score"], ["new", "Newest"]];
   const TIERS = ["Nano", "Micro", "Mid", "Macro", "Mega"];
   // The size bar covers every creator it describes: the whole database (read-only roll-up) when nothing is
@@ -263,7 +265,7 @@ export default async function Page({ searchParams }) {
   else for (const r of rows) tierCount[tierOf(r)] = (tierCount[tierOf(r)] || 0) + 1;
   const tierParts = [...TIERS, "Size not known"].map((t) => ({ label: t, n: tierCount[t] || 0 })).filter((x) => x.n > 0);
   const tierTotal = tierParts.reduce((a, x) => a + x.n, 0);
-  const pg = paginate(rows, u.page, 25);
+  const pg = paginate(rows, u.page, 24);
   const columns = [
     { key: "creator", label: "Creator", render: (c) => (
       <span className="tr-person"><Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={40} />
@@ -274,7 +276,7 @@ export default async function Page({ searchParams }) {
     ) }] : []),
     ...(ai && !seed ? [{ key: "match", label: "Why it matched", render: (c) => <span className="small">{c._why || <span className="muted">bio or tags</span>}</span> }] : []),
     ...(seed ? [{ key: "why", label: "Why similar", render: (c) => <span className="tr-simwhy"><span className="sim-score sm">{c._score}<small>/100</small></span> <span className="small">{c._why}</span></span> }] : []),
-    { key: "talent", label: "Talent · niche", render: (c) => (<>
+    { key: "talent", label: "Talent · niche", render: (c) => (!has.talent(c) ? <span className="muted">—</span> : <>
       <span className="tr-why">{(c.skills || "").split(",").filter(Boolean).slice(0, 2).map((s) => <span key={s} className="tag">{s.trim()}</span>)}{c.niche && <span className="tag">{nicheLabel(c.niche.split(",")[0])}</span>}</span>
       {(pf[c.id]?.length > 0 || audienceSummary(c)) && <div className="finder-meta">{(pf[c.id] ?? []).map((p) => <span key={p.platform} className="pf-chip" title={PLATFORM_LABEL[p.platform]}>{PLATFORM_LABEL[p.platform]}{p.followers != null ? ` ${compact(p.followers)}` : ""}</span>)}{audienceSummary(c) && <span className="aud-line">Audience: {audienceSummary(c)}</span>}</div>}
     </>) },
@@ -285,6 +287,11 @@ export default async function Page({ searchParams }) {
     { key: "rate", label: "Reel rate", num: true, render: (c) => (c.rate_reel ? inrFull(c.rate_reel) : <span className="muted">—</span>) },
     { key: "status", label: "Status", render: (c) => <Pill>{creatorStatusLabel(c.status)}</Pill> },
   ];
+  // A column where nobody on this page has a value is only noise, so it is left out until there is something to show.
+  const has = { talent: (c) => c.niche || c.skills || pf[c.id]?.length || audienceSummary(c), city: (c) => c.city, er: (c) => c.engagement_rate != null, quality: (c) => c.quality_score != null, rate: (c) => c.rate_reel, status: (c) => (c.status || "new") !== "new" };
+  const shownCols = columns.filter((c) => !has[c.key] || pg.rows.some(has[c.key]));
+  const activeFilters = [fields.talent, fields.name, fields.city, fields.language, fields.followers, q, fGender, u.er, fStatus, fAud, fACity, fAge, fLike].filter(Boolean).length + (fPf.length ? 1 : 0);
+  const moreOpen = Boolean(fGender || u.er || fStatus || fAud || fACity || fAge || fPf.length || fLike);
 
   return (
     <TeamShell active="finder" email={me.email} role={me.role}>
@@ -310,10 +317,10 @@ export default async function Page({ searchParams }) {
         </div>
       )}
 
-      <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${total} creators in the database`}
-        sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "Showing the first 200. Narrow the filters." : "Filter by talent, niche, city, language, size, audience and platforms."}>
-        <details className="cx-filters-fold" open={!saidAsk}>
-        <summary>{saidAsk ? "Edit filters" : "Filters"}</summary>
+      <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${Number(total).toLocaleString("en-IN")} creators in the database`}
+        sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "You can page through the first 200 here. Search or filter to reach the rest." : "Filter by talent, niche, city, language, size, audience and platforms."}>
+        <details className="cx-filters-fold cx-filters-btn" open={filtered && !saidAsk && !rows.length}>
+        <summary>Filters{activeFilters ? <b>{activeFilters}</b> : null}</summary>
         <form className="panel filters" method="get">
           <div className="fld"><label htmlFor="f-tc-talent">Talent or niche</label><input id="f-tc-talent" name="talent" defaultValue={fields.talent} placeholder="gym guys, dancers, food bloggers…" /></div>
           <div className="fld"><label htmlFor="f-tc-name">Name or @handle</label><input id="f-tc-name" name="name" defaultValue={fields.name} placeholder="Any" /></div>
@@ -322,12 +329,13 @@ export default async function Page({ searchParams }) {
           <div className="fld"><label htmlFor="f-tc-followers">Followers</label><input id="f-tc-followers" name="followers" defaultValue={fields.followers} placeholder="50k to 2 lakh, micro, 1M+" /></div>
           <div className="fld"><label htmlFor="f-team-creators-q-1">Anything else</label><input id="f-team-creators-q-1" name="q" defaultValue={q} placeholder="Bio, tag, note…" /></div>
           <button className="btn plum" type="submit">Search</button>
+          {filtered && <a className="btn ghost" href="/team/creators">Clear</a>}
+          <details className="cx-more finder-fold" open={moreOpen}><summary>More filters</summary>
+          <div className="finder-more">
           <div className="fld"><label htmlFor="f-team-creators-gender-6">Gender</label><select id="f-team-creators-gender-6" name="gender" defaultValue={fGender}><option value="">Any</option>{["Female", "Male", "Other"].map((s) => <option key={s}>{s}</option>)}</select></div>
           <div className="fld"><label htmlFor="f-team-creators-er-7">Min engagement %</label><input id="f-team-creators-er-7" name="er" defaultValue={u.er ?? ""} placeholder="e.g. 2" /></div>
           <div className="fld"><label htmlFor="f-team-creators-status-8">Status</label><select id="f-team-creators-status-8" name="status" defaultValue={fStatus}><option value="">Any</option>{[...CREATOR_STATUSES, ...extraStatuses].map((s) => <option key={s} value={s}>{creatorStatusLabel(s)}</option>)}</select></div>
           <div className="fld"><label htmlFor="f-team-creators-sort-9">Sort</label><select id="f-team-creators-sort-9" name="sort" defaultValue={sort}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-          {filtered && <a className="btn ghost" href="/team/creators">Clear</a>}
-          <div className="finder-more">
             <div className="fld"><label htmlFor="f-team-creators-like">Find creators like</label><input id="f-team-creators-like" name="like" defaultValue={u.like ?? ""} placeholder="@handle" autoCapitalize="none" spellCheck={false} /></div>
             <div className="fld"><label htmlFor="f-team-creators-aud">Audience mostly</label><select id="f-team-creators-aud" name="aud" defaultValue={fAud}><option value="">Any</option><option value="women">Women (60%+)</option><option value="men">Men (60%+)</option></select></div>
             <div className="fld"><label htmlFor="f-team-creators-acity">Audience city</label><input id="f-team-creators-acity" name="acity" list="cities" defaultValue={fACity} placeholder="In their top cities" /></div>
@@ -337,6 +345,7 @@ export default async function Page({ searchParams }) {
               <div className="chips">{PLATFORMS.map((p) => <label key={p.id} className="chip"><input type="checkbox" name="pf" value={p.id} defaultChecked={fPf.includes(p.id)} /><span>{p.label}</span></label>)}</div>
             </fieldset>
           </div>
+          </details>
         </form>
         </details>
         <datalist id="cities">{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
@@ -359,6 +368,7 @@ export default async function Page({ searchParams }) {
         {fLike && !seed && !dbErr && <div className="note bad tr-gap">No creator @{fLike} in the database yet. Look them up on Instagram above, then search again.</div>}
         {!seed && <div className="tr-gap"><FilterBar label="Sort creators">
           <FilterChips name="sort" label="Sort by" current={sort} hrefFor={sortHref} options={SORTS.map(([value, label]) => ({ value, label }))} />
+          <FilterChips name="view" label="View" current={asTable ? "table" : "cards"} hrefFor={viewHref} options={[{ value: "cards", label: "Cards" }, { value: "table", label: "Table" }]} />
         </FilterBar></div>}
         {targets.length > 0 && pg.rows.length > 0 && (
           <form id="bulk-shortlist" action={shortlistSelected} className="cx-bulk">
@@ -371,10 +381,22 @@ export default async function Page({ searchParams }) {
             <button className="cx-btn pri">Add to shortlist</button>
           </form>
         )}
-        <DataTable caption="Creators" columns={columns} rows={pg.rows} rowHref={(c) => `/team/creators/${c.id}`} scroll
+        {pg.rows.length > 0 && !asTable && !seed && <ul className="cx-people" aria-label="Creators">{pg.rows.map((c) => {
+          const facts = [has.talent(c) && (c.niche || c.skills || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", "), c.city, c.engagement_rate != null && `${c.engagement_rate}% engagement`, c.rate_reel && `${inrFull(c.rate_reel)} a reel`, c.quality_score != null && `Quality ${c.quality_score}`].filter(Boolean);
+          return (
+            <li key={c.id} className="cx-person">
+              {targets.length > 0 && <label className="cx-pick" title="Tick to add to a campaign shortlist"><input type="checkbox" name="ids" value={c.id} form="bulk-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>}
+              <Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={64} />
+              <span className="cx-person__n"><a href={`/team/creators/${c.id}`}>{c.name || c.handle}{c.verified ? " ✓" : ""}</a></span>
+              <span className="cx-person__h">@{c.handle}</span>
+              <span className="cx-person__f">{c.followers != null ? <><b>{compact(c.followers)}</b>followers<em>{tierOf(c)}</em></> : "Followers not known"}</span>
+              {(facts.length > 0 || (ai && c._why)) && <p className="cx-person__m">{[...facts, ai && c._why && `Matched: ${c._why}`].filter(Boolean).join(" · ")}</p>}
+            </li>);
+        })}</ul>}
+        {(asTable || seed || !pg.rows.length) && <DataTable caption="Creators" columns={shownCols} rows={pg.rows} rowHref={(c) => `/team/creators/${c.id}`} scroll
           empty={{ title: filtered ? "No creator matches these filters." : "No creators yet.", body: filtered ? "Loosen a filter, or let the agent find new creators online for this search." : "Import your existing sheet below, add creators by hand, find new ones online, or share the creator sign-up page so they join themselves.", action: filtered
             ? <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(discoverBrief)}`}>Discover new creators</a><a className="btn sm" href="/team/creators">Clear the filters</a></span>
-            : <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm" href="#add">Add creators</a><a className="btn sm plum" href="/team/discovery">Discover creators</a></span> }} />
+            : <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm" href="#add">Add creators</a><a className="btn sm plum" href="/team/discovery">Discover creators</a></span> }} />}
         <Pager p={pg} noun={["creator", "creators"]} label="Creator pages" hrefFor={(n) => pageHref(u, n, { path: "/team/creators", hash: "#finder", drop: ["ok", "err", "lerr", "lookup"] })} />
       </Section>
 

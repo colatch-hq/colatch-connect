@@ -140,7 +140,7 @@ test("discovery plan: loads once, waits without a Claude key, respects the team 
   assert.equal(await P.loadPlan("admin-1"), 0, "loading again adds nothing");
   const r = await P.runNext("admin-1");
   assert.equal(r.state, "stopped");
-  assert.match(r.message, /Claude key/);
+  assert.match(r.message, /AI key/);
   const s = await P.planStatus();
   assert.deepEqual([s.total, s.queued, s.done], [80, 80, 0], "the brief went back to the queue");
   // Plan runs skip the per-person limit but not the team limit. Start from an empty day.

@@ -26,3 +26,12 @@ test("WhatsApp link: right number and message, nothing for rejected or deleted p
   const u = new URL(whatsappLink(m, "Pilot", "https://s.test")); assert.equal(u.pathname, "/919876543210"); assert.match(u.searchParams.get("text"), /send your draft[\s\S]*https:\/\/s\.test\/mc\/me\/tok/);
   assert.equal(whatsappLink({ ...m, stage: "rejected" }, "P", ""), null); assert.equal(whatsappLink({ ...m, phone: "deleted-1" }, "P", ""), null);
 });
+test("migration 16 tidies imported creators only, never people who joined", async () => {
+  const { MIGRATIONS } = await import("@/lib/net/schema"); const run = async () => { for (const s of MIGRATIONS.find((m) => m.version === 16).statements) await db.prepare(s).run(); };
+  await db.prepare("INSERT INTO creators (id,handle,name,city,source) VALUES ('t1','t_one','𝑯𝒊𝒏𝒂','Kannad','csv'),('t2','t_two','B','Mumbai / Delhi','csv'),('t3','t_three','C','Mumbai / Delhi','signup'),('t4','t_four','D','Mumbai / Delhi','csv')").run();
+  await db.prepare("INSERT INTO creator_accounts (id,email,password_hash,salt,creator_id) VALUES ('ta4','t4@x.test','h','s','t4')").run();
+  await run(); await run();
+  const g = async (h) => { const r = await row(h); return [r.name, r.city, r.language]; };
+  assert.deepEqual(await g("t_one"), ["Hina", null, "Kannada"]); assert.deepEqual(await g("t_two"), ["B", "Mumbai, Delhi", null]);
+  assert.equal((await g("t_three"))[1], "Mumbai / Delhi"); assert.equal((await g("t_four"))[1], "Mumbai / Delhi");
+});

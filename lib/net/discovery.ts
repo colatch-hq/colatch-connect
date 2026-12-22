@@ -261,7 +261,7 @@ export async function runDiscovery(brief: string, actor: string, opts: { plan?: 
   const text = String(brief || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 300);
   if (text.length < 4) throw new ClaudeError('Describe the creators you want, e.g. "fitness creators in Mumbai who speak Hindi".', 0, false, 'other');
   const cfg = await claudeConfig();
-  if (!cfg) throw new ClaudeError('Add the ChatGPT key in Admin › AI key first. The Discovery agent uses it to read the web.', 0, false, 'auth');
+  if (!cfg) throw new ClaudeError('Add the AI key in Admin › AI key first. The Discovery agent uses it to read the web.', 0, false, 'auth');
   const runId = crypto.randomUUID();
   // Checks and the new run row happen under one lock, so two clicks at once can't both pass the limits.
   const blocked = await env.DB.tx(async (t: any) => {

@@ -6,6 +6,7 @@ import { env } from './env';
 import { int, tierFor } from './creators';
 import { cleanHandle } from './meta';
 import { suppressionKey } from './discovery';
+import { tidyCity, tidyName } from './tidy';
 
 export const IMPORT_MAX = 5000;
 export type ImportResult = { read: number; added: number; updated: number; bad: number; repeats: number; removed: number; blacklisted: number };
@@ -20,7 +21,8 @@ export async function importCreators(rows: Array<Record<string, string>>): Promi
     if (!/^[a-z0-9._]{1,30}$/.test(handle)) { out.bad++; continue; }
     const followers = int(r.followers);
     const er = r.engagement_rate ? parseFloat(String(r.engagement_rate).replace('%', '')) : NaN;
-    const row: any = { handle, name: txt(r.name, 200), niche: txt(r.niche, 300), city: txt(r.city, 120), state: txt(r.state, 120), language: txt(r.language, 200), gender: txt(r.gender, 40),
+    const place = tidyCity(r.city);
+    const row: any = { handle, name: txt(tidyName(r.name), 200), niche: txt(r.niche, 300), city: txt(place.city, 120), state: txt(r.state, 120) || place.state, language: txt(r.language, 200) || place.language, gender: txt(r.gender, 40) || place.gender,
       followers, avg_views: int(r.avg_views), engagement_rate: Number.isFinite(er) ? er : null, email: txt(r.email, 200), phone: txt(r.phone, 60),
       rate_reel: int(r.rate_reel), rate_story: int(r.rate_story), rate_post: int(r.rate_post), tags: txt(r.tags, 500), notes: txt(r.notes), tier: tierFor(followers) };
     const seen = by.get(handle);
