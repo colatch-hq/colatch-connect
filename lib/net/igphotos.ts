@@ -7,6 +7,7 @@ import { lookupProfile, metaReady } from './meta';
 import { tierFor } from './creators';
 import { copyProfilePhoto, deleteBlob } from './blob';
 import { logError } from './security';
+import { saveMetrics } from './metrics';
 
 export const PER_HOUR = 180;
 /** Token, permission and rate-limit errors: stop the run, the creator isn't the problem. */
@@ -17,7 +18,9 @@ const DUE = "status <> 'blacklisted' AND handle ~ '^[a-z0-9._]{1,30}$' AND (ig_c
 export async function photoStatus(only = '') {
   const r = await env.DB.prepare(`SELECT COUNT(*) FILTER (WHERE ${DUE}) AS due, COUNT(*) FILTER (WHERE profile_pic IS NOT NULL) AS have,
     COUNT(*) FILTER (WHERE ig_note IS NOT NULL) AS missing, COUNT(*) FILTER (WHERE ig_checked_at > now() - interval '1 hour') AS used FROM creators WHERE status <> 'blacklisted' AND starts_with(handle, ?)`).bind(only).first();
-  return { ready: metaReady(env as any), due: Number(r.due), have: Number(r.have), missing: Number(r.missing), hourLeft: Math.max(0, PER_HOUR - Number(r.used)) };
+  // Campaign posts are read through the same connection, so they share its hourly allowance.
+  const posts = await env.DB.prepare("SELECT COUNT(*) n FROM mass_creators WHERE platform = 'instagram' AND measured_at > now() - interval '1 hour'").first();
+  return { ready: metaReady(env as any), due: Number(r.due), have: Number(r.have), missing: Number(r.missing), hourLeft: Math.max(0, PER_HOUR - Number(r.used) - Number(posts?.n || 0)) };
 }
 
 export type PhotoRun = { done: number; missing: number; left: number; stopped: string | null };
@@ -39,9 +42,10 @@ export async function syncPhotos(budgetMs = 40_000, only = ''): Promise<PhotoRun
         const p = await lookupProfile(env as any, c.handle);
         const pic = p.profile_pic ? (await copyProfilePhoto(c.id, p.profile_pic)) || p.profile_pic : null;
         // The team's own name, city, rates and notes stay as they are.
-        await env.DB.prepare(`UPDATE creators SET profile_pic = COALESCE(?, profile_pic), followers = ?, following = ?, media_count = ?, avg_likes = ?, avg_comments = ?, engagement_rate = ?,
+        await env.DB.prepare(`UPDATE creators SET profile_pic = COALESCE(?, profile_pic), followers = ?, following = ?, media_count = ?, avg_likes = ?, avg_comments = ?, avg_views = COALESCE(?, avg_views), engagement_rate = ?,
           bio = COALESCE(?, bio), tier = ?, ig_note = NULL, metrics_source = 'business_discovery', last_synced_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
-          .bind(pic, p.followers, p.following, p.media_count, p.avg_likes, p.avg_comments, p.engagement_rate, p.bio, tierFor(p.followers), c.id).run();
+          .bind(pic, p.followers, p.following, p.media_count, p.avg_likes, p.avg_comments, p.avg_views, p.engagement_rate, p.bio, tierFor(p.followers), c.id).run();
+        await saveMetrics(c.id, p);
         if (pic && c.profile_pic && c.profile_pic !== pic) await deleteBlob(c.profile_pic);
         done++;
       } catch (e: any) {

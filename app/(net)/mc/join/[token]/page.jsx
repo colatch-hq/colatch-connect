@@ -4,6 +4,7 @@ import PublicShell from "../../../_ui/PublicShell";
 import Flash, { flashUrl } from "../../../_ui/flash";
 import { cookies } from "next/headers";
 import { PageHeader, Card, EmptyState } from "@/components/ui";
+import { NETWORK_TEXT } from "@/lib/net/network";
 import { MassStyle } from "@/components/mass/parts";
 import { vendorByJoin, register, MassError, PLATFORMS, CATEGORIES } from "@/lib/net/mass";
 import { sendSoon } from "@/lib/net/massSend";
@@ -34,7 +35,7 @@ async function join(fd) {
   if (await loginBlocked(key, 400)) keep("Too many registrations from this connection. Wait 15 minutes and try again.");
   await recordLogin(key, false);
   let out;
-  try { out = await register(token, { ...f, adult: fd.get("adult"), consent: fd.get("consent") }); }
+  try { out = await register(token, { ...f, adult: fd.get("adult"), consent: fd.get("consent"), network: fd.get("network") }); }
   catch (e) {
     if (!(e instanceof MassError)) { await logError("mass.join", e); keep("Something went wrong and nothing was saved. Try again."); }
     keep(e.message);
@@ -79,6 +80,7 @@ export default async function Page({ params, searchParams }) {
             <div>
               <label className="mc-check"><input type="checkbox" name="adult" required /> <span>I am 18 or older and these details are correct.</span></label>
               <label className="mc-check"><input type="checkbox" name="consent" required /> <span>I agree that Colatch may use these details to run this campaign, contact me about it, and share my public profile, city and follower count with the client for approval. I can ask Colatch to delete my details at marketing@colatch.com.</span></label>
+              <label className="mc-check mc-net"><input type="checkbox" name="network" /> <span>{NETWORK_TEXT}</span></label>
             </div>
             <p className="hint" style={{ margin: 0 }}>Never send your PAN, Aadhaar, bank details, health details or passwords through this form.</p>
             <button className="btn-foil">Register</button>

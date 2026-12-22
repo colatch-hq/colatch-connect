@@ -52,6 +52,7 @@ export default async function Page({ params, searchParams }) {
       meta={[{ label: "Waiting for you", value: c.client }, { label: "Approved", value: approved.total }, { label: "Completed", value: c.completed + c.paid }]} />}>
       <MassStyle />
       <Flash sp={searchParams} />
+      {c.completed + c.paid > 0 && <p style={{ margin: 0 }}><a className="btn" href={`/mc/client/${encodeURIComponent(params.token)}/results`}>See campaign results</a></p>}
       <Section title="Creators">
         <FilterBar><FilterChips name="show" label="Filter creators" current={show} options={SHOW.map(([value, label]) => ({ value, label, count: value === "client" ? c.client : value === "approved" ? approved.total : undefined }))} /></FilterBar>
         {canDecide && <form id="mc-decide" action={decide} className="mc-bulk">

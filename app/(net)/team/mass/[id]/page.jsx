@@ -5,7 +5,9 @@ import { PageHeader, KpiStrip, Section, Card, DataTable, Cell, Pill, FilterBar, 
 import Pager, { pageHref } from "@/components/ui/Pager";
 import { MassStyle, StagePill, STATUS, rs, when, people } from "@/components/mass/parts";
 import { PickAll, CopyLink } from "@/components/mass/Client";
+import SubmitButton from "@/components/cx/SubmitButton";
 import * as M from "@/lib/net/mass";
+import { measureDue, results } from "@/lib/net/massResults";
 import { sendSoon } from "@/lib/net/massSend";
 import { headers } from "next/headers";
 import { env } from "@/lib/net/env";
@@ -14,8 +16,9 @@ import { audit, can } from "@/lib/net/security";
 import { emailConfig } from "@/lib/net/notify";
 import { requireTeam } from "../../_guard";
 
+export const maxDuration = 60;
 export const metadata = { title: "Mass campaign", robots: { index: false, follow: false } };
-const TABS = [["overview", "Overview"], ["creators", "Creators"], ["vendors", "Vendors"], ["money", "Money"], ["setup", "Setup"]];
+const TABS = [["overview", "Overview"], ["creators", "Creators"], ["vendors", "Vendors"], ["results", "Results"], ["money", "Money"], ["setup", "Setup"]];
 
 /** One place for every team action: checks the role, runs it, writes the audit log, returns with a message. */
 async function act(fd) {
@@ -24,7 +27,7 @@ async function act(fd) {
   const what = String(fd.get("what") ?? "");
   const back = String(fd.get("back") ?? "");
   const here = back.startsWith(`/team/mass/${id}?`) && !/[\r\n\\]/.test(back) ? back : `/team/mass/${encodeURIComponent(id)}`;
-  const perm = { step: "view", policies: "shortlist", funds: "finance", payouts: "finance", pay_vendor: "finance" }[what] || "team";
+  const perm = { step: "view", measure: "shortlist", policies: "shortlist", funds: "finance", payouts: "finance", pay_vendor: "finance" }[what] || "team";
   const me = await requireTeam(perm, here);
   if (!(await M.getCampaign(id))) notFound();
   let msg = "Saved.", detail = {};
@@ -36,6 +39,11 @@ async function act(fd) {
       const r = await M.teamStep(id, step, fd.getAll("ids"), fd.get("reason"), me);
       msg = `${M.TEAM_STEPS[step].label}: ${people(r.changed)}.${skipped(r, "not at that step, or not one of your vendors")}${r.completed ? ` ${r.completed} now completed.` : ""}`;
       detail = { step, changed: r.changed, skipped: r.skipped };
+    } else if (what === "measure") {
+      const r = await measureDue(id);
+      if (r.off) throw new M.MassError(r.off);
+      msg = r.ok + r.failed + r.left ? `${r.ok} post${r.ok === 1 ? "" : "s"} measured.${r.failed ? ` ${r.failed} could not be read; the reasons are below.` : ""}${r.left ? ` ${r.left} left. Press again to continue.` : ""}` : "Every post is up to date.";
+      detail = { ok: r.ok, failed: r.failed };
     } else if (what === "policies") {
       const r = await M.policiesIssued(id, fd.get("rows"), me);
       msg = `Policy issued: ${people(r.changed)}.${skipped(r, "unknown ID, not approved yet, or already issued")}${bad(r)}`;
@@ -89,7 +97,7 @@ export default async function Page({ params, searchParams }) {
   const back = `${path}?${new URLSearchParams(Object.entries(searchParams || {}).filter(([x, v]) => !["ok", "err"].includes(x) && typeof v === "string")).toString() || `tab=${tab}`}`;
   const Hidden = ({ what, extra = {} }) => <>{Object.entries({ id: k.id, what, back, ...extra }).map(([n, v]) => <input key={n} type="hidden" name={n} value={v} />)}</>;
   const lock = M.lockedWhy(k);
-  const View = { overview: Overview, creators: Creators, vendors: Vendors, money: Money, setup: Setup }[tab];
+  const View = { overview: Overview, creators: Creators, vendors: Vendors, results: Results, money: Money, setup: Setup }[tab];
   return (
     <TeamShell active="mass" email={me.email} role={me.role} crumbs={[{ href: "/team", label: "Home" }, { href: "/team/mass", label: "Mass campaigns" }, { label: k.title }]}>
       <MassStyle />
@@ -103,7 +111,7 @@ export default async function Page({ params, searchParams }) {
 }
 
 async function Overview({ k, scope, path }) {
-  const [c, p, vs] = await Promise.all([M.stageCounts(k.id, scope), M.pace(k, scope), M.vendorBoard(k.id, scope)]);
+  const [c, p, vs, net] = await Promise.all([M.stageCounts(k.id, scope), M.pace(k, scope), M.vendorBoard(k.id, scope), scope.all ? env.DB.prepare("SELECT COUNT(*) n, COUNT(*) FILTER (WHERE network_at IS NOT NULL) net FROM mass_creators WHERE campaign_id = ? AND phone NOT LIKE 'deleted-%'").bind(k.id).first() : null]);
   const target = scope.all ? Number(k.target) : vs.reduce((a, v) => a + Number(v.target), 0);
   const left = Math.max(0, target - p.completed);
   const need = p.daysLeft ? Math.ceil((left / p.daysLeft) * 7) : left;
@@ -123,6 +131,7 @@ async function Overview({ k, scope, path }) {
       { label: "Needed per week", value: need, foot: `${p.daysLeft} days left` },
       { label: "At this pace", ...(left === 0 ? { value: "Done" } : p.week ? { value: Math.ceil(left / p.week), unit: "weeks", foot: "until the target" } : { empty: "No completions yet" }) },
     ]} />
+    {net && Number(net.n) > 0 && <p className="hint" style={{ margin: 0 }}><b>{n(net.net)}</b> of {n(net.n)} creators also joined the Colatch creator network. <a className="link" href="/team/creators?net=1">See the network</a></p>}
     <Card><div className="mc-bar" role="img" aria-label={`${pct.toFixed(1)}% complete`}><i style={{ width: `${pct}%` }} /></div>
       <span className="hint">{pct.toFixed(1)}% complete · {n(p.registered)} registered</span></Card>
     {(p.slowCheck > 0 || p.slowClient > 0) && <InlineState label="Waiting more than 24 hours">{[p.slowCheck && `${people(p.slowCheck)} for a Colatch check`, p.slowClient && `${people(p.slowClient)} for the client`].filter(Boolean).join(", ")}.</InlineState>}
@@ -136,6 +145,32 @@ async function Overview({ k, scope, path }) {
         { key: "registered", label: "Registered", num: true, render: (m) => n(m.registered) }, { key: "approved", label: "Approved", num: true, render: (m) => n(m.approved) },
       ]} />
     </Section>}
+  </>);
+}
+
+async function Results({ k, me, scope, path, Hidden }) {
+  const r = await results(k.id, scope.all ? null : scope.managerId || "-");
+  const n = (x) => Number(x).toLocaleString("en-IN");
+  const cpv = r.views ? (Number(k.payout_paise) / 100) * r.with_views / r.views : null;
+  return (<>
+    <KpiStrip items={[
+      { label: "Views", ...(r.with_views ? { value: r.views, foot: `from ${n(r.with_views)} posts`, featured: true } : { empty: "Not measured yet" }) },
+      { label: "Likes and comments", ...(r.measured ? { value: r.likes + r.comments, foot: `${n(r.comments)} comments` } : { empty: "Not measured yet" }) },
+      { label: "Typical post", ...(r.median != null ? { value: r.median, foot: "views, the middle one" } : { empty: "Not measured yet" }) },
+      { label: "Creator payout per view", ...(cpv != null ? { value: `₹${cpv.toFixed(2)}`, foot: "excludes vendor and other costs" } : { empty: "Needs views" }) },
+    ]} />
+    <Card><div className="mc-links" style={{ justifyContent: "space-between" }}>
+      <span><b>{n(r.measured)}</b> of {n(r.posted)} live posts measured{r.last_at ? ` · last reading ${when(r.last_at)}` : ""}</span>
+      <span className="mc-links">{(can(me.role, "shortlist") || can(me.role, "team")) && <form action={act}><Hidden what="measure" /><SubmitButton className="btn plum" busy="Reading posts…">Measure posts now</SubmitButton></form>}
+        {scope.all && k.status !== "setup" && <a className="btn" href={`/mc/client/${k.client_token}/results`} target="_blank" rel="noreferrer">Client report ↗</a>}</span></div>
+      <p className="hint" style={{ margin: "10px 0 0" }}>Each post is read about a day, a week and a month after it goes live. A post counts only when it is found on that creator's own account. Instagram gives views for Reels only. Facebook posts can't be measured.</p></Card>
+    <Section title="Most viewed"><DataTable caption="Most viewed posts" rows={r.top} empty={{ title: "No views yet.", body: "They show here after the first reading." }} columns={[
+      { key: "who", label: "Creator", render: (m) => <Cell title={m.name} sub={`@${m.handle}`} /> }, { key: "views", label: "Views", num: true, primary: true, render: (m) => n(m.views) },
+      { key: "likes", label: "Likes", num: true, render: (m) => (m.likes == null ? "Hidden" : n(m.likes)) }, { key: "comments", label: "Comments", num: true, render: (m) => (m.comments == null ? "—" : n(m.comments)) },
+      { key: "live_url", label: "Post", render: (m) => <a className="link" href={m.live_url} target="_blank" rel="noopener noreferrer nofollow">Open ↗</a> }]} /></Section>
+    <Section title="Needs a look" sub="No ad label in the caption, or the post couldn't be read. Open the post before acting: Instagram's own paid partnership label can't be seen here.">
+      <DataTable caption="Posts to check" rows={r.trouble} rowHref={(m) => `${path}/creator/${m.id}`} empty={{ title: "Nothing to check." }} columns={[
+        { key: "who", label: "Creator", render: (m) => <Cell title={m.name} sub={m.ref} /> }, { key: "why", label: "Why", primary: true, render: (m) => m.measure_note || "No ad label found in the caption" }]} /></Section>
   </>);
 }
 

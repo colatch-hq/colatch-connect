@@ -54,6 +54,7 @@ export const suppressionKey = (platform: string, handle: string) => sha(`${platf
 export const creatorHandle = (platform: string, handle: string) => (platform === 'youtube' ? `yt:${handle}` : handle);
 /** Link to the creator's public profile for a stored creators.handle. */
 export function profileUrl(handle: string): string {
+  if (/^yt:UC[\w-]{22}$/.test(handle)) return `https://www.youtube.com/channel/${handle.slice(3)}`;
   return handle.startsWith('yt:') ? `https://www.youtube.com/@${encodeURIComponent(handle.slice(3))}` : `https://instagram.com/${encodeURIComponent(handle)}`;
 }
 
@@ -399,7 +400,7 @@ export async function removeAndBlock(platform: string, rawHandle: string, reason
   const pic = await env.DB.prepare('SELECT profile_pic FROM creators WHERE id = ?').bind(c.id).first();
   if (pic?.profile_pic) await (await import('./blob')).deleteBlob(pic.profile_pic);
   // Creators we found or imported from a sheet, who never joined: everything we hold goes, phone and email included.
-  if (['discovery', 'csv'].includes(c.source) && Number(deals?.n || 0) === 0 && Number(joined?.n || 0) === 0) {
+  if (['discovery', 'csv', 'campaign'].includes(c.source) && Number(deals?.n || 0) === 0 && Number(joined?.n || 0) === 0) {
     await env.DB.prepare('DELETE FROM creators WHERE id = ?').bind(c.id).run();
     return 'Creator deleted and blocked from future discovery.';
   }

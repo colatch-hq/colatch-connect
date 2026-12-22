@@ -1,10 +1,10 @@
 // Automatic post tracking once a deal is live.
 //
 //   YouTube  (YOUTUBE_API_KEY)                  views, likes, comments from videos.list
-//   Instagram (META_ACCESS_TOKEN + META_IG_USER_ID) likes and comments of a public Business/Creator post through
-//                                                Business Discovery. Instagram does not share views of someone
-//                                                else's post; views come when the creator connects their own
-//                                                Instagram (creator_ig_links), which reads their media insights.
+//   Instagram (META_ACCESS_TOKEN + META_IG_USER_ID) likes and comments of a public Business/Creator post, and
+//                                                views of a Reel, through Business Discovery. Views of other
+//                                                formats come when the creator connects their own Instagram
+//                                                (creator_ig_links), which reads their media insights.
 // Each check stores a snapshot in post_metrics and updates the deal's numbers, so CPV and reports fill themselves.
 // It also checks the caption for a paid-partnership disclosure (ASCI).
 import { env } from './env';
@@ -42,13 +42,23 @@ export function trackingReady(platform: 'youtube' | 'instagram'): boolean {
   return platform === 'youtube' ? youtubeReady() : metaReady(env as any);
 }
 
-async function youtube(id: string): Promise<Snapshot> {
+async function youtube(id: string, owner?: string): Promise<Snapshot> {
   const url = `https://www.googleapis.com/youtube/v3/videos?part=statistics,snippet&id=${id}&key=${encodeURIComponent(String((env as any).YOUTUBE_API_KEY))}`;
   const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
   const j: any = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error?.message || `YouTube error ${r.status}`);
   const v = j.items?.[0];
   if (!v) throw new Error('YouTube says this video is private, removed or the link is wrong.');
+  if (owner) {
+    let channel = /^UC[\w-]{22}$/.test(owner) ? owner : null;
+    if (!channel) {
+      const c = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=id&forHandle=${encodeURIComponent(owner.replace(/^@?/, '@'))}&key=${encodeURIComponent(String((env as any).YOUTUBE_API_KEY))}`, { signal: AbortSignal.timeout(8000) });
+      const cj: any = await c.json().catch(() => ({}));
+      if (!c.ok) throw new Error(cj?.error?.message || `YouTube error ${c.status}`);
+      channel = cj.items?.[0]?.id ?? null;
+    }
+    if (!channel || v.snippet?.channelId !== channel) throw new Error('This video is not on the creator’s own channel.');
+  }
   const n = (x: unknown) => (x == null ? null : Number(x));
   return { source: 'youtube_api', views: n(v.statistics?.viewCount), likes: n(v.statistics?.likeCount), comments: n(v.statistics?.commentCount), disclosure: disclosureOf(`${v.snippet?.title || ''}\n${v.snippet?.description || ''}`) };
 }
@@ -56,14 +66,26 @@ async function youtube(id: string): Promise<Snapshot> {
 async function instagram(code: string, handle: string): Promise<Snapshot> {
   const h = String(handle || '').replace(/^@/, '').toLowerCase();
   if (!/^[a-z0-9._]{1,30}$/.test(h)) throw new Error('The creator has no Instagram handle on file.');
-  const fields = `business_discovery.username(${h}){media.limit(50){permalink,caption,like_count,comments_count}}`;
-  const r = await fetch(`https://graph.facebook.com/v21.0/${(env as any).META_IG_USER_ID}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(String((env as any).META_ACCESS_TOKEN))}`, { signal: AbortSignal.timeout(8000) });
+  const ask = async (views: boolean) => {
+  const fields = `business_discovery.username(${h}){media.limit(50){permalink,caption,like_count,comments_count${views ? ',view_count' : ''}}}`;
+  const r = await fetch(`https://graph.facebook.com/v26.0/${(env as any).META_IG_USER_ID}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(String((env as any).META_ACCESS_TOKEN))}`, { signal: AbortSignal.timeout(8000) });
   const j: any = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j?.error?.message || `Instagram error ${r.status}`);
+  return j;
+  };
+  const j = await ask(true).catch((e) => { if (/view_count/.test(String(e?.message))) return ask(false); throw e; });
   const media: any[] = j.business_discovery?.media?.data ?? [];
-  const m = media.find((x) => String(x.permalink || '').includes(`/${code}`));
+  const m = media.find((x) => String(x.permalink || '').split('/').includes(code));
   if (!m) throw new Error('The post is not among the creator’s last 50 public posts, or the account is private/personal.');
-  return { source: 'instagram_business_discovery', views: null, likes: m.like_count ?? null, comments: m.comments_count ?? null, disclosure: disclosureOf(m.caption) };
+  return { source: 'instagram_business_discovery', views: m.view_count ?? null, likes: m.like_count ?? null, comments: m.comments_count ?? null, disclosure: disclosureOf(m.caption) };
+}
+
+/** Numbers of one public post, only if it is on that creator's own account. Throws a plain-words reason. */
+export async function checkPost(url: string, handle: string): Promise<Snapshot> {
+  const p = parsePostUrl(url);
+  if (!p) throw new Error('This link is not an Instagram or YouTube post.');
+  if (!trackingReady(p.platform)) throw new Error(p.platform === 'youtube' ? 'YouTube is not connected yet.' : 'Instagram is not connected yet.');
+  return p.platform === 'youtube' ? youtube(p.id, handle) : instagram(p.code, handle);
 }
 
 /** Check one deal now. Returns a plain-words result; never throws for an expected problem. */

@@ -9,7 +9,7 @@ import { env } from './env';
 import { sealText, openText } from './aikey';
 import { readAudience } from './audience';
 
-const GRAPH = 'https://graph.instagram.com/v21.0';
+const GRAPH = 'https://graph.instagram.com/v26.0';
 export const SCOPES = 'instagram_business_basic,instagram_business_manage_insights';
 
 export function igLoginReady(): boolean {
@@ -69,6 +69,21 @@ export async function tokenFor(creatorId: string): Promise<{ token: string; igId
 
 export async function disconnect(creatorId: string) {
   await env.DB.prepare('DELETE FROM creator_ig_links WHERE creator_id=?').bind(creatorId).run();
+  // These were private to the creator, so they go when the permission goes.
+  await env.DB.prepare('UPDATE creators SET insights = NULL WHERE id = ?').bind(creatorId).run();
+}
+
+export type Insights = { days: number; at: string; reach?: number; views?: number; accounts_engaged?: number; profile_views?: number };
+/** Account totals for the last 28 days. Asked one by one: Instagram retires metrics, and one missing number must not lose the others. */
+async function insights(igId: string, token: string): Promise<Insights | null> {
+  const until = Math.floor(Date.now() / 1000), since = until - 28 * 86400;
+  const out: any = {};
+  await Promise.all((['reach', 'views', 'accounts_engaged', 'profile_views'] as const).map(async (m) => {
+    const j = await getJson(`${GRAPH}/${igId}/insights?metric=${m}&period=day&metric_type=total_value&since=${since}&until=${until}&access_token=${encodeURIComponent(token)}`).catch(() => null);
+    const v = j?.data?.[0]?.total_value?.value;
+    if (typeof v === 'number' && isFinite(v)) out[m] = v;
+  }));
+  return Object.keys(out).length ? { days: 28, at: new Date().toISOString(), ...out } : null;
 }
 
 const MAP_AGE: Record<string, string> = { '13-17': '13-17', '18-24': '18-24', '25-34': '25-34', '35-44': '35-44', '45-54': '45+', '55-64': '45+', '65+': '45+' };
@@ -98,10 +113,11 @@ export async function syncCreator(creatorId: string): Promise<string> {
     const me = await getJson(`${GRAPH}/me?fields=user_id,username,followers_count,follows_count,media_count&access_token=${encodeURIComponent(t.token)}`);
     const [age, gender, city] = await Promise.all((['age', 'gender', 'city'] as const).map((b) => demographics(t.igId, t.token, b).catch(() => [] as Array<[string, number]>)));
     const aud = toAudience({ age, gender, city });
-    await env.DB.prepare(`UPDATE creators SET followers=COALESCE(?, followers), following=COALESCE(?, following), media_count=COALESCE(?, media_count), owner_verified=1,
+    const ins = await insights(t.igId, t.token);
+    await env.DB.prepare(`UPDATE creators SET followers=COALESCE(?, followers), following=COALESCE(?, following), media_count=COALESCE(?, media_count), insights=COALESCE(?::jsonb, insights), owner_verified=1,
       audience = COALESCE(?::jsonb, audience), audience_source = CASE WHEN ?::jsonb IS NULL THEN audience_source ELSE 'instagram_api' END,
       audience_updated_at = CASE WHEN ?::jsonb IS NULL THEN audience_updated_at ELSE now() END, metrics_source='instagram_login', last_synced_at=datetime('now') WHERE id=?`)
-      .bind(me.followers_count ?? null, me.follows_count ?? null, me.media_count ?? null, aud ? JSON.stringify(aud) : null, aud ? JSON.stringify(aud) : null, aud ? JSON.stringify(aud) : null, creatorId).run();
+      .bind(me.followers_count ?? null, me.follows_count ?? null, me.media_count ?? null, ins ? JSON.stringify(ins) : null, aud ? JSON.stringify(aud) : null, aud ? JSON.stringify(aud) : null, aud ? JSON.stringify(aud) : null, creatorId).run();
     await env.DB.prepare('UPDATE creator_ig_links SET last_error=NULL WHERE creator_id=?').bind(creatorId).run();
     return aud ? 'synced with audience' : 'synced (Instagram shares the audience split from 100 followers)';
   } catch (e) {
