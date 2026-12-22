@@ -17,7 +17,7 @@ import { logError } from './security';
 import { notify, teamInbox, type Template } from './notify';
 import { inr } from './creators';
 
-export const JOB_NAMES = ['auto_approve', 'reminders', 'usage_expiry', 'webhook_retries', 'webhook_catchup', 'discovery_purge', 'post_tracking', 'ig_refresh', 'housekeeping'] as const;
+export const JOB_NAMES = ['auto_approve', 'reminders', 'usage_expiry', 'webhook_retries', 'webhook_catchup', 'discovery_purge', 'post_tracking', 'ig_refresh', 'mass_reminders', 'housekeeping'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const JOB_LABEL: Record<JobName, string> = {
   auto_approve: 'Draft auto-approve',
@@ -28,6 +28,7 @@ export const JOB_LABEL: Record<JobName, string> = {
   discovery_purge: 'Discovery clean-up (30-day YouTube data, old candidates)',
   post_tracking: 'Live post tracking (views, likes, comments, #ad check)',
   ig_refresh: 'Creator Instagram connections (token refresh, audience sync)',
+  mass_reminders: 'Mass campaigns: creator reminders and waiting emails',
   housekeeping: 'Clean-up of expired links, old logs and rate-limit counters',
 };
 
@@ -277,6 +278,7 @@ export async function runAll(now = new Date(), scope: Scope = {}): Promise<JobRe
   out.push(await runJob('discovery_purge', () => purgeDiscovery()));
   out.push(await runJob('post_tracking', async () => (await import('./posttrack')).trackLive()));
   out.push(await runJob('ig_refresh', async () => (await import('./igconnect')).refreshLinks()));
+  out.push(await runJob('mass_reminders', async () => (await import('./mass')).massReminders()));
   out.push(await runJob('housekeeping', () => housekeeping()));
   return out;
 }

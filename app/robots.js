@@ -5,7 +5,7 @@ export default function robots() {
       userAgent: "*",
       allow: ["/", "/creator/login"],
       // Logged-in areas and private-link pages. Private pages also send noindex themselves.
-      disallow: ["/api/", "/s?", "/team", "/creator", "/shortlist", "/receipt", "/roster", "/reset", "/r/", "/go/", "/c/"],
+      disallow: ["/api/", "/s?", "/team", "/creator", "/shortlist", "/receipt", "/roster", "/reset", "/r/", "/go/", "/c/", "/mc/"],
     }],
     sitemap: `${base}/sitemap.xml`,
     host: base,

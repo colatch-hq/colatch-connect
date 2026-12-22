@@ -17,7 +17,9 @@ export type Template =
   | 'verify_email' | 'brand_welcome' | 'new_brand' | 'dispute_opened' | 'dispute_resolved'
   // Scheduled reminders (lib/net/jobs.ts)
   | 'reminder_brand_unpaid' | 'reminder_brand_unpaid_team' | 'reminder_draft_due' | 'reminder_post_due' | 'reminder_payout_stuck'
-  | 'usage_expiring' | 'usage_expired';
+  | 'usage_expiring' | 'usage_expired'
+  // Mass campaigns (lib/net/mass.ts)
+  | 'mass_registered' | 'mass_approved' | 'mass_rejected' | 'mass_next' | 'mass_changes' | 'mass_draft_ok' | 'mass_live_bad' | 'mass_paid' | 'mass_reminder';
 
 type Rendered = { subject: string; text: string };
 
@@ -60,6 +62,16 @@ export function render(t: Template, p: Record<string, any>): Rendered {
     case 'reminder_draft_due': return { subject: `Draft due soon: ${p.title}`, text: `Hi ${p.name || 'there'},\n\nYour draft for "${p.title}" is due before the go-live date${p.due ? ` (${p.due})` : ''}. Upload it so the brand has time to review: ${u(`/creator/deals/${p.dealId}`)}${sign}` };
     case 'reminder_post_due': return { subject: `Time to post: ${p.title}`, text: `Hi ${p.name || 'there'},\n\nYour draft for "${p.title}" is approved and the go-live date${p.due ? ` (${p.due})` : ''} is here. Post it and paste the live link so we can verify it and release your payment: ${u(`/creator/deals/${p.dealId}`)}${sign}` };
     case 'reminder_payout_stuck': return { subject: `Payout approved, not sent: ${p.creator}`, text: `The payout of ${p.amount} to ${p.creator} for "${p.title}" was approved ${p.days} day${Number(p.days) === 1 ? '' : 's'} ago but is not recorded as sent.\n\nSend it and record the UTR: ${u(`/team/deals/${p.dealId}`)}` };
+    // Mass campaigns: the creator's private page holds the next step, so every email points there.
+    case 'mass_registered': return { subject: `You're registered: ${p.title} (${p.ref})`, text: `Hi ${p.name},\n\nYou're registered for "${p.title}". Your ID is ${p.ref}.\n\nKeep this private link. It shows your status and next step: ${u(`/mc/me/${p.token}`)}\n\nColatch never asks for your password, PAN, Aadhaar or bank details on this page.${sign}` };
+    case 'mass_approved': return { subject: `You're approved: ${p.title}`, text: `Hi ${p.name},\n\nThe client approved your profile for "${p.title}". See your next step: ${u(`/mc/me/${p.token}`)}${sign}` };
+    case 'mass_rejected': return { subject: `Update on ${p.title}`, text: `Hi ${p.name},\n\nYou were not selected for "${p.title}" this time. Thank you for registering.${sign}` };
+    case 'mass_next': return { subject: `Your next step: ${p.title}`, text: `Hi ${p.name},\n\nYou can move to the next step for "${p.title}": ${u(`/mc/me/${p.token}`)}${sign}` };
+    case 'mass_changes': return { subject: `Changes needed on your draft: ${p.title}`, text: `Hi ${p.name},\n\nPlease change this in your draft for "${p.title}":\n\n${p.note || ''}\n\nSend the new draft: ${u(`/mc/me/${p.token}`)}${sign}` };
+    case 'mass_draft_ok': return { subject: `Draft approved: ${p.title}`, text: `Hi ${p.name},\n\nYour draft for "${p.title}" is approved. Post it with a clear paid partnership or #ad label, then send the live link: ${u(`/mc/me/${p.token}`)}${sign}` };
+    case 'mass_live_bad': return { subject: `Please check your live link: ${p.title}`, text: `Hi ${p.name},\n\nWe couldn't accept the live link for "${p.title}":\n\n${p.note || ''}\n\nSend it again: ${u(`/mc/me/${p.token}`)}${sign}` };
+    case 'mass_paid': return { subject: `Payment sent: ${p.title}`, text: `Hi ${p.name},\n\nYour payment for "${p.title}" has been sent. Details: ${u(`/mc/me/${p.token}`)}${sign}` };
+    case 'mass_reminder': return { subject: `Reminder: ${p.title}`, text: `Hi ${p.name},\n\nWe're waiting for your ${p.stage === 'post' ? 'live post link' : 'draft'} for "${p.title}". Send it here: ${u(`/mc/me/${p.token}`)}\n\nCan't take part any more? Reply to this email and we'll stop the reminders.${sign}` };
     case 'usage_expiring': return { subject: `Usage rights end in ${p.days} day${Number(p.days) === 1 ? '' : 's'}: ${p.title}`, text: `${p.team ? '' : `Hi ${p.name || 'there'},\n\n`}The usage rights for ${p.creator}'s content on "${p.title}" end on ${p.expires}${p.channels ? ` (${p.channels})` : ''}. After that date the content should come down from paid and owned channels, unless the rights are extended.\n\n${p.team ? `Deal: ${u(`/team/deals/${p.dealId}`)}` : `To extend, reply to this email. Your campaign: ${u(`/shortlist/${p.token}`)}${sign}`}` };
     case 'usage_expired': return { subject: `Usage rights ended: ${p.title}`, text: `${p.team ? '' : `Hi ${p.name || 'there'},\n\n`}The usage rights for ${p.creator}'s content on "${p.title}" ended on ${p.expires}${p.channels ? ` (${p.channels})` : ''}. Please take the content down from ads and owned channels, or ask us to extend the rights.\n\n${p.team ? `Deal: ${u(`/team/deals/${p.dealId}`)}` : `Your campaign: ${u(`/shortlist/${p.token}`)}${sign}`}` };
   }
