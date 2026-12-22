@@ -12,6 +12,7 @@ import { interpret, whereFor, rankRows, scoreSql, suggestions, logSearch, hasInp
 import VoiceAsk from "@/components/cx/VoiceAsk";
 import { addToShortlist, shortlistMessage, shortlistTargets } from "@/lib/net/shortlist";
 import { audit } from "@/lib/net/security";
+import { photoStatus, syncPhotos } from "@/lib/net/igphotos";
 import { creatorStatusLabel, nicheLabel, inrFull } from "@/components/team/labels";
 import { weekSeries } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, FilterBar, FilterChips, DataTable, Grid, Section, Card, AsideCard, InlineState, Pill, Split, Cell, Avatar, Pager, paginate, pageHref } from "@/components/ui";
@@ -103,8 +104,18 @@ async function shortlistSelected(fd) {
   redirect(`${flashUrl(`/team/campaigns/${encodeURIComponent(campaign)}`, "ok", shortlistMessage(r))}#applicants`);
 }
 
+async function getPhotos() {
+  "use server";
+  const me = await requireTeam("shortlist", "/team/creators");
+  const r = await syncPhotos();
+  await audit({ kind: "team", id: me.id }, "creators.photos", "creators", null, { done: r.done, missing: r.missing, left: r.left });
+  const bits = [`${r.done} updated from Instagram`, r.missing && `${r.missing} private or personal accounts`, `${r.left.toLocaleString("en-IN")} still to do`].filter(Boolean).join(", ");
+  redirect(`${flashUrl("/team/creators", r.stopped && !r.done ? "err" : "ok", `${bits}.${r.stopped ? ` ${r.stopped}` : ""}`)}#photos`);
+}
+
 export default async function Page({ searchParams }) {
   const me = await requireTeam();
+  const photos = await photoStatus().catch(() => null);
   const u = searchParams ?? {};
   const ig = metaReady(env);
 
@@ -393,6 +404,11 @@ export default async function Page({ searchParams }) {
           <p className="small">{dbTiers ? `All ${tierTotal.toLocaleString("en-IN")} creators in the database.` : rows.length === 200 ? "The first 200 by the current sort." : `All ${rows.length.toLocaleString("en-IN")} in this list.`} Tiers follow followers: Nano under 10K, Micro to 1L, Mid to 5L, Macro to 10L, Mega above.</p>
         </AsideCard>
       }>
+        {photos && (photos.due > 0 || photos.have > 0) && <Section id="photos" title="Instagram photos" sub={`${photos.have.toLocaleString("en-IN")} with a photo, ${photos.due.toLocaleString("en-IN")} still to fetch${photos.missing ? `, ${photos.missing.toLocaleString("en-IN")} private or personal` : ""}.`}>
+          <Card>{ig ? <form action={getPhotos} className="row" style={{ gap: 12, flexWrap: "wrap" }}><button className="btn plum" disabled={!photos.due || !photos.hourLeft}>Get photos and follower counts</button>
+            <span className="hint">{photos.hourLeft ? "Takes under a minute, biggest accounts first. Instagram allows about 180 an hour, and a daily job continues on its own." : "This hour's Instagram limit is used up. Try again in an hour."}</span></form>
+            : <p className="hint" style={{ margin: 0 }}>Photos and live follower counts start once Instagram is connected.</p>}</Card>
+        </Section>}
         <Section id="lookup" title="Look up on Instagram" actions={ig ? <Pill tone="done">Instagram connected</Pill> : <Pill tone="wait">Instagram not connected</Pill>}>
           <Card>
             <form method="get" className="row tr-fields">

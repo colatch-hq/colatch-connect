@@ -62,7 +62,8 @@ async function graph<T>(path: string, env: Env, init?: RequestInit): Promise<T> 
   const json = (await res.json().catch(() => ({}))) as any;
   if (!res.ok || json.error) {
     const msg = json?.error?.message || `Instagram API error (${res.status})`;
-    throw new Error(msg);
+    // The code lets callers tell "this account" problems from token and rate-limit problems.
+    throw Object.assign(new Error(msg), { code: Number(json?.error?.code) || null });
   }
   return json as T;
 }

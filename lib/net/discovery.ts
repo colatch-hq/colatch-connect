@@ -373,7 +373,11 @@ export async function removeAndBlock(platform: string, rawHandle: string, reason
   if (!c) return 'Blocked from future discovery. No creator record existed.';
   if (c.youtube_channel_id) await env.DB.prepare('INSERT INTO creator_suppressions (key, reason) VALUES (?, ?) ON CONFLICT (key) DO NOTHING').bind(await suppressionKey('youtube_id', c.youtube_channel_id), reason.slice(0, 120)).run();
   const deals = await env.DB.prepare('SELECT COUNT(*) n FROM creator_deals WHERE creator_id = ?').bind(c.id).first().catch(() => ({ n: 0 }));
-  if (c.source === 'discovery' && Number(deals?.n || 0) === 0) {
+  const joined = await env.DB.prepare('SELECT COUNT(*) n FROM creator_accounts WHERE creator_id = ?').bind(c.id).first();
+  const pic = await env.DB.prepare('SELECT profile_pic FROM creators WHERE id = ?').bind(c.id).first();
+  if (pic?.profile_pic) await (await import('./blob')).deleteBlob(pic.profile_pic);
+  // Creators we found or imported from a sheet, who never joined: everything we hold goes, phone and email included.
+  if (['discovery', 'csv'].includes(c.source) && Number(deals?.n || 0) === 0 && Number(joined?.n || 0) === 0) {
     await env.DB.prepare('DELETE FROM creators WHERE id = ?').bind(c.id).run();
     return 'Creator deleted and blocked from future discovery.';
   }
