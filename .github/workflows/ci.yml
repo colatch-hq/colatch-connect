@@ -57,6 +57,9 @@ jobs:
           NODE_ENV: production
       - name: Install browser
         run: npx playwright install --with-deps chromium
+      # The integration tests leave users behind; the browser tests create the first owner, so they need an empty database.
+      - name: Empty database for the browser tests
+        run: PGPASSWORD=postgres psql -h localhost -U postgres -c 'DROP DATABASE IF EXISTS colatch_test WITH (FORCE)' -c 'CREATE DATABASE colatch_test'
       - name: Start app
         run: |
           NODE_ENV=production npx next start -p 3000 > server.log 2>&1 &
