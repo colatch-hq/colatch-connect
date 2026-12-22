@@ -91,6 +91,7 @@ export async function upsertFromInstagram(env: Env, p: IgProfile): Promise<strin
        avg_likes=?, avg_comments=?, avg_views=COALESCE(?,avg_views), engagement_rate=?, tier=?, last_synced_at=?, updated_at=? WHERE id=?`
     ).bind(p.name, p.bio, p.website, p.profile_pic, p.followers, p.following, p.media_count, p.avg_likes, p.avg_comments, p.avg_views,
       p.engagement_rate, tierFor(p.followers), now, now, existing.id).run();
+    await (await import('./metrics')).saveMetrics(existing.id, p);
     return existing.id;
   }
   const id = crypto.randomUUID();
@@ -99,6 +100,7 @@ export async function upsertFromInstagram(env: Env, p: IgProfile): Promise<strin
      engagement_rate, tier, status, source, last_synced_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new','instagram',?)`
   ).bind(id, p.handle.toLowerCase(), p.name, p.bio, p.website, p.profile_pic, p.followers, p.following, p.media_count,
     p.avg_likes, p.avg_comments, p.avg_views, p.engagement_rate, tierFor(p.followers), now).run();
+  await (await import('./metrics')).saveMetrics(id, p);
   return id;
 }
 

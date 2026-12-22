@@ -13,6 +13,7 @@ import VoiceAsk from "@/components/cx/VoiceAsk";
 import { addToShortlist, shortlistMessage, shortlistTargets } from "@/lib/net/shortlist";
 import { audit } from "@/lib/net/security";
 import { importCreators, importMessage } from "@/lib/net/sheetImport";
+import { dataHealth } from "@/lib/net/metrics";
 import { photoStatus, syncPhotos } from "@/lib/net/igphotos";
 import { creatorStatusLabel, nicheLabel, inrFull } from "@/components/team/labels";
 import { weekSeries } from "@/lib/net/dashboard";
@@ -98,6 +99,7 @@ export default async function Page({ searchParams }) {
   // Everything that doesn't depend on the search starts now and is collected further down, so the waits overlap.
   const soon = {
     photos: photoStatus().catch(() => null),
+    health: dataHealth().catch(() => null),
     targets: shortlistTargets(),
     total: env.DB.prepare("SELECT COUNT(*) n FROM creators").first().catch(() => null),
     statuses: env.DB.prepare("SELECT DISTINCT status FROM creators WHERE status IS NOT NULL").all().catch(() => ({ results: [] })),
@@ -136,12 +138,15 @@ export default async function Page({ searchParams }) {
   const saidAsk = typeof u.said === "string" && u.said.trim() !== "";
   const targets = await soon.targets;
   const photos = await soon.photos;
+  const health = await soon.health;
   const backUrl = "/team/creators?" + new URLSearchParams(Object.entries(u).filter(([k, v]) => typeof v === "string" && !["ok", "err"].includes(k))).toString();
   // The same search, as a brief for the Discover page ("No matches? Find new creators online").
   const discoverBrief = (typeof u.said === "string" && u.said.trim()) ? u.said.trim().slice(0, 300)
     : [fields.talent && `${fields.talent} creators`, fields.city && `in ${fields.city}`, fields.language && `who post in ${fields.language}`, fields.followers && `${fields.followers} followers`].filter(Boolean).join(" ");
   const fGender = u.gender ?? "";
   const fEr = u.er ? parseFloat(u.er) : null;
+  const fViews = int(u.views);
+  const fClear = u.clear === "1";
   const fStatus = u.status ?? "";
   const sort = u.sort ?? "followers";
   const where = ["status <> 'blacklisted'"];
@@ -151,6 +156,8 @@ export default async function Page({ searchParams }) {
   if (q) { where.push("(handle LIKE ? OR name LIKE ? OR bio LIKE ? OR tags LIKE ? OR notes LIKE ? OR skills LIKE ? OR niche LIKE ?)"); for (let i = 0; i < 7; i++) args.push(qLike); }
   if (fGender) { where.push("gender = ?"); args.push(fGender); }
   if (fEr != null && !isNaN(fEr)) { where.push("engagement_rate >= ?"); args.push(fEr); }
+  if (fViews) { where.push("avg_views >= ?"); args.push(fViews); }
+  if (fClear) where.push("metrics IS NOT NULL AND jsonb_array_length(COALESCE(metrics->'notes', '[]'::jsonb)) = 0");
   if (fStatus === "blacklisted") { where[0] = "status = 'blacklisted'"; } else if (fStatus) { where.push("status = ?"); args.push(fStatus); }
   // Audience filters read the creator's self-reported split (creators.audience, see lib/net/audience.ts).
   const fAud = ["women", "men"].includes(u.aud) ? u.aud : "";
@@ -217,7 +224,7 @@ export default async function Page({ searchParams }) {
     return `/team/creators?${sp.toString()}#finder`;
   };
   const fmtN = (n) => (n == null ? "" : compact(n));
-  const filtered = Boolean(q || aiAsked || fGender || fEr != null || fStatus || fAud || fACity || fAge || fPf.length || fLike || fNet);
+  const filtered = Boolean(q || aiAsked || fGender || fEr != null || fViews || fClear || fStatus || fAud || fACity || fAge || fPf.length || fLike || fNet);
   const initials = (s) => String(s).replace(/[^a-z0-9]/gi, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
   const flash = u.err || u.ok;
   const lb = lookup ? erBand(lookup.engagement_rate, lookup.followers) : null;
@@ -293,8 +300,8 @@ export default async function Page({ searchParams }) {
   // A column where nobody on this page has a value is only noise, so it is left out until there is something to show.
   const has = { talent: (c) => c.niche || c.skills || pf[c.id]?.length || audienceSummary(c), city: (c) => c.city, views: (c) => c.avg_views > 0, er: (c) => c.engagement_rate != null, quality: (c) => c.quality_score != null, rate: (c) => c.rate_reel, status: (c) => (c.status || "new") !== "new" };
   const shownCols = columns.filter((c) => !has[c.key] || pg.rows.some(has[c.key]));
-  const activeFilters = [fields.talent, fields.name, fields.city, fields.language, fields.followers, q, fGender, u.er, fStatus, fAud, fACity, fAge, fLike, fNet].filter(Boolean).length + (fPf.length ? 1 : 0);
-  const moreOpen = Boolean(fGender || u.er || fStatus || fAud || fACity || fAge || fPf.length || fLike || fNet);
+  const activeFilters = [fields.talent, fields.name, fields.city, fields.language, fields.followers, q, fGender, u.er, fViews, fClear, fStatus, fAud, fACity, fAge, fLike, fNet].filter(Boolean).length + (fPf.length ? 1 : 0);
+  const moreOpen = Boolean(fGender || u.er || fViews || fClear || fStatus || fAud || fACity || fAge || fPf.length || fLike || fNet);
 
   return (
     <TeamShell active="finder" email={me.email} role={me.role}>
@@ -337,6 +344,8 @@ export default async function Page({ searchParams }) {
           <div className="finder-more">
           <div className="fld"><label htmlFor="f-team-creators-gender-6">Gender</label><select id="f-team-creators-gender-6" name="gender" defaultValue={fGender}><option value="">Any</option>{["Female", "Male", "Other"].map((s) => <option key={s}>{s}</option>)}</select></div>
           <div className="fld"><label htmlFor="f-team-creators-er-7">Min engagement %</label><input id="f-team-creators-er-7" name="er" defaultValue={u.er ?? ""} placeholder="e.g. 2" /></div>
+          <div className="fld"><label htmlFor="f-team-creators-views">Min average views</label><input id="f-team-creators-views" name="views" inputMode="numeric" defaultValue={u.views ?? ""} placeholder="e.g. 10000" /></div>
+          <div className="fld"><label htmlFor="f-team-creators-clear">Warnings</label><select id="f-team-creators-clear" name="clear" defaultValue={fClear ? "1" : ""}><option value="">Any</option><option value="1">Checked, nothing unusual</option></select></div>
           <div className="fld"><label htmlFor="f-team-creators-status-8">Status</label><select id="f-team-creators-status-8" name="status" defaultValue={fStatus}><option value="">Any</option>{[...CREATOR_STATUSES, ...extraStatuses].map((s) => <option key={s} value={s}>{creatorStatusLabel(s)}</option>)}</select></div>
           <div className="fld"><label htmlFor="f-team-creators-sort-9">Sort</label><select id="f-team-creators-sort-9" name="sort" defaultValue={sort}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
             <div className="fld"><label htmlFor="f-team-creators-net">Creator network</label><select id="f-team-creators-net" name="net" defaultValue={fNet ? "1" : ""}><option value="">Any</option><option value="1">Asked for future work</option></select></div>
@@ -422,6 +431,11 @@ export default async function Page({ searchParams }) {
           <Card>{ig ? <form action={getPhotos} className="row" style={{ gap: 12, flexWrap: "wrap" }}><button className="btn plum" disabled={!photos.due || !photos.hourLeft}>Get photos and follower counts</button>
             <span className="hint">{photos.hourLeft ? "Takes under a minute, biggest accounts first. Instagram allows about 180 an hour, and a daily job continues on its own." : "This hour's Instagram limit is used up. Try again in an hour."}</span></form>
             : <p className="hint" style={{ margin: 0 }}>Photos and live follower counts start once Instagram is connected.</p>}</Card>
+        </Section>}
+        {health && health.n > 0 && <Section id="gaps" title="What we still don't know" sub={`Across ${health.n.toLocaleString("en-IN")} creators${health.stale ? `. ${health.stale.toLocaleString("en-IN")} were last updated over 45 days ago` : ""}.`}>
+          <DataTable caption="Missing creator details" rows={health.rows} columns={[
+            { key: "label", label: "Detail" }, { key: "have", label: "Filled", num: true, primary: true, render: (r) => `${Math.floor((r.have / health.n) * 100)}%` },
+            { key: "miss", label: "Missing", num: true, render: (r) => (health.n - r.have).toLocaleString("en-IN") }, { key: "by", label: "What fills it" }]} />
         </Section>}
         <Section id="lookup" title="Look up on Instagram" actions={ig ? <Pill tone="done">Instagram connected</Pill> : <Pill tone="wait">Instagram not connected</Pill>}>
           <Card>

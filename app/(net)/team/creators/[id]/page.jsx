@@ -13,6 +13,7 @@ import { formatAudience, audienceSourceLabel, audienceSummary } from "@/lib/net/
 import { findSimilar } from "@/lib/net/lookalike";
 import { AudienceBars, PlatformList } from "../../../_ui/CreatorProfileFields";
 import { inrShort } from "@/lib/net/dashboard";
+import { growth } from "@/lib/net/metrics";
 import { campaignRecord } from "@/lib/net/network";
 import { Crumbs, DataTable, Grid, Section, Card, AsideCard, Pill, Avatar } from "@/components/ui";
 import { profileUrl } from "@/lib/net/discovery";
@@ -116,7 +117,8 @@ export default async function Page({ params, searchParams }) {
   const hidden = (a) => <><input type="hidden" name="id" value={id} /><input type="hidden" name="action" value={a} /></>;
   const aud = formatAudience(c.audience);
   const ins = typeof c.insights === "string" ? JSON.parse(c.insights) : c.insights;
-  const [platforms, record] = await Promise.all([creatorPlatforms(env, id), campaignRecord(id).catch(() => [])]);
+  const mt = typeof c.metrics === "string" ? JSON.parse(c.metrics) : c.metrics;
+  const [platforms, record, grow] = await Promise.all([creatorPlatforms(env, id), campaignRecord(id).catch(() => []), growth(id).catch(() => null)]);
   const canEdit = can(me.role, "shortlist");
   // Private shipping address for product seeding: shown to team members who run deals, never to brands.
   const address = canEdit ? await env.DB.prepare("SELECT name, line1, line2, city, state, pincode, phone, updated_at FROM creator_addresses WHERE creator_id = ?").bind(id).first().catch(() => null) : null;
@@ -236,6 +238,13 @@ export default async function Page({ params, searchParams }) {
             <dl className="cx-soc">
               {[["Followers", c.followers], ["Average reel views", c.avg_views], ["Average likes", c.avg_likes], ["Average comments", c.avg_comments], ["Posts", c.media_count]].map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v != null ? compact(Math.round(Number(v))) : "—"}</dd></div>)}
             </dl>
+            {mt && <><h3 className="cx-soch">Last {mt.posts} posts{mt.from ? `, ${day(mt.from)} to ${day(mt.to)}` : ""}</h3><dl className="cx-soc">
+              {[["Typical reel views", mt.median_views != null && compact(mt.median_views)], ["Best reel", mt.best_views != null && compact(mt.best_views)], ["Typical engagement", mt.median_er != null && `${mt.median_er}%`], ["Posts a week", mt.per_week != null && mt.per_week], ["Reels", mt.reel_share != null && `${mt.reel_share}%`],
+                ["Marked as ads", mt.ads != null && mt.ads], ["Cost per view", c.rate_reel && mt.median_views > 0 && `₹${(c.rate_reel / mt.median_views).toFixed(2)}`], [grow ? `Followers, ${grow.days} days` : "Follower growth", grow && `${grow.change >= 0 ? "+" : ""}${grow.pct}%`]].map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v || v === 0 ? v : "—"}</dd></div>)}</dl>
+              <p className="hint" style={{ margin: "12px 0 0" }}>Typical means the middle post, so one viral reel doesn't change it. {grow ? "" : "Growth shows after two weeks of daily readings."}</p>
+              {mt.notes.length > 0 && <><h3 className="cx-soch">Worth checking</h3><ul className="cx-notes">{mt.notes.map((x) => <li key={x.k}>{x.text}</li>)}</ul><p className="hint" style={{ margin: "8px 0 0" }}>These are unusual patterns in public numbers, not proof of anything wrong.</p></>}
+              {mt.past.length > 0 && <><h3 className="cx-soch">Accounts tagged in posts marked as ads</h3><p className="tr-why" style={{ margin: 0 }}>{mt.past.map((x) => (x.url ? <a key={x.brand} className="tag" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.brand}</a> : <span key={x.brand} className="tag">{x.brand}</span>))}</p></>}
+              {mt.top.length > 0 && <><h3 className="cx-soch">Best recent posts</h3><p className="tr-why" style={{ margin: 0 }}>{mt.top.map((x) => <a key={x.url} className="tag" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.views != null ? `${compact(x.views)} views` : `${compact(x.likes)} likes`} ↗</a>)}</p></>}</>}
             {ins ? <><h3 className="cx-soch">Shared by the creator, last {ins.days} days</h3><dl className="cx-soc">
               {[["Profile visits", ins.profile_views], ["People reached", ins.reach], ["Total views", ins.views], ["People who engaged", ins.accounts_engaged]].filter(([, v]) => v != null).map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{compact(v)}</dd></div>)}</dl></>
               : <p className="hint" style={{ margin: "14px 0 0" }}>Profile visits and reach are private on Instagram. They appear here once the creator connects their Instagram from their Colatch profile.</p>}

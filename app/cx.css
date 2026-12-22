@@ -656,3 +656,5 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .cx-soc dt{font-size:12.5px;color:var(--ink-3)}
 .cx-soc dd{margin:3px 0 0;font-size:20px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;color:var(--ink)}
 .net .cx h3.cx-soch{margin:20px 0 12px;padding-top:16px;border-top:1px solid var(--line-2);font-size:13px;font-weight:600}
+
+.net .cx .cx-notes{margin:0;padding-left:18px;display:grid;gap:6px}

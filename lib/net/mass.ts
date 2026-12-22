@@ -265,12 +265,12 @@ export const TEAM_STEPS: Record<string, Step> = {
   draft_ok: { label: 'Approve draft', set: "draft = 'approved', draft_note = NULL", where: `${LIVE} AND m.draft = 'submitted'`, mail: 'mass_draft_ok' },
   draft_changes: { label: 'Ask for changes', set: "draft = 'changes', draft_note = ?", where: `${LIVE} AND m.draft = 'submitted'`, needs: 'reason', mail: 'mass_changes' },
   live_ok: { label: 'Live post is correct and has the ad label', set: 'live_ok_at = now()', where: `${LIVE} AND m.live_url IS NOT NULL AND m.live_ok_at IS NULL` },
-  live_bad: { label: 'Live link is wrong', set: 'live_url = NULL, live_at = NULL, draft_note = ?', where: `${LIVE} AND m.live_url IS NOT NULL AND m.live_ok_at IS NULL`, needs: 'reason', mail: 'mass_live_bad' },
+  live_bad: { label: 'Live link is wrong', set: 'live_url = NULL, live_at = NULL, views = NULL, likes = NULL, comments = NULL, disclosure = NULL, found_at = NULL, measured_at = NULL, measure_note = NULL, draft_note = ?', where: `${LIVE} AND m.live_url IS NOT NULL AND m.live_ok_at IS NULL`, needs: 'reason', mail: 'mass_live_bad' },
   // Putting mistakes right. The history keeps both the mistake and the correction.
   undo_reject: { label: 'Undo our rejection', perm: 'team', set: "review = 'new', reviewed_at = NULL, reject_reason = NULL", where: "m.review = 'rejected' AND m.dropped_at IS NULL", needs: 'reason' },
   undo_client: { label: 'Send back to the client to decide again', perm: 'team', set: "client = NULL, client_at = NULL, reject_reason = NULL, reviewed_at = now()", where: "m.client IS NOT NULL AND m.dropped_at IS NULL AND m.completed_at IS NULL AND m.policy IN ('none','failed') AND m.draft = 'none' AND m.live_url IS NULL", needs: 'reason' },
   undo_drop: { label: 'Bring back into the campaign', perm: 'team', set: 'dropped_at = NULL, drop_reason = NULL', where: "m.dropped_at IS NOT NULL AND m.phone NOT LIKE 'deleted-%'", needs: 'reason' },
-  reel_down: { label: 'Reel was removed, ask for it again', set: 'live_url = NULL, live_at = NULL, live_ok_at = NULL, completed_at = NULL, draft_note = ?', where: 'm.completed_at IS NOT NULL AND m.paid_at IS NULL', needs: 'reason', mail: 'mass_live_bad' },
+  reel_down: { label: 'Reel was removed, ask for it again', set: 'live_url = NULL, live_at = NULL, views = NULL, likes = NULL, comments = NULL, disclosure = NULL, found_at = NULL, measured_at = NULL, measure_note = NULL, live_ok_at = NULL, completed_at = NULL, draft_note = ?', where: 'm.completed_at IS NOT NULL AND m.paid_at IS NULL', needs: 'reason', mail: 'mass_live_bad' },
   issue: { label: 'Report a problem after payment', set: 'issue = ?', where: 'm.paid_at IS NOT NULL', needs: 'reason' },
   payout_back: { label: 'Bank returned the payout', perm: 'finance', set: 'paid_at = NULL, paid_ref = NULL', where: 'm.paid_at IS NOT NULL', needs: 'reason' },
   drop: { label: 'Dropped out', set: 'dropped_at = now(), drop_reason = ?', where: LIVE, needs: 'reason' },
@@ -378,7 +378,7 @@ export async function eraseCreator(campaignId: string, id: string, me: { id: str
     const gone = `deleted-${id}`;
     const was = await t.prepare('SELECT creator_id FROM mass_creators WHERE id = ? AND campaign_id = ? FOR UPDATE').bind(id, campaignId).first();
     const r = await t.prepare(`UPDATE mass_creators SET name = 'Deleted', phone = ?, email = ?, handle = ?, token = ?, followers = NULL, category = NULL, city = NULL, state = NULL, language = NULL, network_at = NULL, network_version = NULL, creator_id = NULL,
-      draft_url = NULL, live_url = NULL, draft_note = NULL, policy_ref = NULL, dropped_at = COALESCE(dropped_at, now()), drop_reason = 'Details deleted on request', moved_at = now()
+      draft_url = NULL, live_url = NULL, views = NULL, likes = NULL, comments = NULL, disclosure = NULL, found_at = NULL, measured_at = NULL, measure_note = NULL, draft_note = NULL, policy_ref = NULL, dropped_at = COALESCE(dropped_at, now()), drop_reason = 'Details deleted on request', moved_at = now()
       WHERE id = ? AND campaign_id = ? AND completed_at IS NULL AND paid_at IS NULL`).bind(gone, gone, gone, newToken(), id, campaignId).run();
     if (!r.meta.changes) fail('This creator is completed or paid, so accounting records must be kept. Check with your lawyer what can be deleted.');
     if (was?.creator_id) await dropProfile(t, was.creator_id);
