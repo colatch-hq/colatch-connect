@@ -22,7 +22,7 @@ function Item({ it, on, counts }) {
   const n = it.count ? Number(counts?.[it.count]) || 0 : 0;
   return (
     <a className="cx-mi" href={it.href} aria-current={on ? "page" : undefined}>
-      <Icon name={it.icon} /><span>{it.label}</span>{n ? <span className="cx-ct">{n}</span> : null}
+      <Icon name={it.icon} /><span>{it.label}</span>{n ? <span className="cx-ct">{n.toLocaleString("en-IN")}</span> : null}
     </a>
   );
 }
@@ -81,7 +81,7 @@ export default function AppShell({ role = "team", active = "home", user = {}, cr
       <nav className="cx-tabbar" aria-label="Quick navigation">
         {tabsFor(role).map((t) => {
           const n = t.count ? Number(counts?.[t.count]) || 0 : 0;
-          return <a key={t.key} href={t.href} aria-current={t.key === cur ? "page" : undefined}><Icon name={t.icon} /><span>{t.label.split(" ")[0]}</span>{n ? <i>{n}</i> : null}</a>;
+          return <a key={t.key} href={t.href} aria-current={t.key === cur ? "page" : undefined}><Icon name={t.icon} /><span>{t.label.split(" ")[0]}</span>{n ? <i>{n > 999 ? `${Math.floor(n / 1000)}K` : n}</i> : null}</a>;
         })}
         <MenuButton className="" label="More"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg><span>More</span></MenuButton>
       </nav>

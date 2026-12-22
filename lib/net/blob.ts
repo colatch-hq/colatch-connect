@@ -47,6 +47,22 @@ export async function uploadCreatorImage(creatorId: string, file: File): Promise
   }
 }
 
+/** Keeps a copy of a creator's profile photo, because Instagram's own photo links stop working after a while. Null when it can't. */
+export async function copyProfilePhoto(creatorId: string, from: string): Promise<string | null> {
+  if (!uploadsReady()) return null;
+  try {
+    const u = new URL(from);
+    if (u.protocol !== 'https:' || !/(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(u.hostname)) return null;
+    const r = await fetch(u, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
+    const type = String(r.headers.get('content-type') || '').split(';')[0];
+    if (!r.ok || !UPLOAD_TYPES[type]) return null;
+    const buf = await r.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > UPLOAD_MAX_BYTES) return null;
+    const up = await uploadCreatorImage(creatorId, new File([buf], 'photo', { type }));
+    return up.ok ? up.url : null;
+  } catch { return null; }
+}
+
 /** Deletes a stored file. Never throws; returns false when the service did not confirm. */
 export async function deleteBlob(url: string): Promise<boolean> {
   if (!uploadsReady() || !/^https:\/\/[a-z0-9.-]+\.blob\.vercel-storage\.com\//i.test(url)) return false;

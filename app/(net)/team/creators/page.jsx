@@ -12,6 +12,8 @@ import { interpret, whereFor, rankRows, scoreSql, suggestions, logSearch, hasInp
 import VoiceAsk from "@/components/cx/VoiceAsk";
 import { addToShortlist, shortlistMessage, shortlistTargets } from "@/lib/net/shortlist";
 import { audit } from "@/lib/net/security";
+import { importCreators, importMessage } from "@/lib/net/sheetImport";
+import { photoStatus, syncPhotos } from "@/lib/net/igphotos";
 import { creatorStatusLabel, nicheLabel, inrFull } from "@/components/team/labels";
 import { weekSeries } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, FilterBar, FilterChips, DataTable, Grid, Section, Card, AsideCard, InlineState, Pill, Split, Cell, Avatar, Pager, paginate, pageHref } from "@/components/ui";
@@ -53,7 +55,7 @@ async function addCreator(fd) {
 
 async function importSheet(fd) {
   "use server";
-  await requireTeam("shortlist");
+  const me = await requireTeam("shortlist");
   let msg = "", bad = false;
   try {
     let text = String(fd.get("csv") ?? "");
@@ -61,31 +63,9 @@ async function importSheet(fd) {
     if (file && typeof file === "object" && "text" in file && file.size) text = await file.text();
     const rows = mapCsvRows(parseCsv(text));
     if (!rows.length) throw new Error("No rows found. Paste a sheet with a header row.");
-    const stmts = [];
-    for (const r of rows.slice(0, 2000)) {
-      const handle = cleanHandle(r.handle);
-      if (!handle) continue;
-      const followers = int(r.followers);
-      const er = r.engagement_rate ? parseFloat(r.engagement_rate.replace("%", "")) : null;
-      // Postgres needs the existing-row columns qualified (creators.x) inside ON CONFLICT DO UPDATE.
-      stmts.push(env.DB.prepare(
-        `INSERT INTO creators (id, handle, name, niche, city, state, language, gender, followers, avg_views, engagement_rate, email, phone, rate_reel, rate_story, rate_post, tags, notes, tier, source)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'csv')
-         ON CONFLICT(handle) DO UPDATE SET name=COALESCE(excluded.name,creators.name), niche=COALESCE(excluded.niche,creators.niche), city=COALESCE(excluded.city,creators.city),
-           language=COALESCE(excluded.language,creators.language), gender=COALESCE(excluded.gender,creators.gender), followers=COALESCE(excluded.followers,creators.followers),
-           avg_views=COALESCE(excluded.avg_views,creators.avg_views), engagement_rate=COALESCE(excluded.engagement_rate,creators.engagement_rate),
-           email=COALESCE(excluded.email,creators.email), phone=COALESCE(excluded.phone,creators.phone), rate_reel=COALESCE(excluded.rate_reel,creators.rate_reel),
-           rate_story=COALESCE(excluded.rate_story,creators.rate_story), rate_post=COALESCE(excluded.rate_post,creators.rate_post), tags=COALESCE(excluded.tags,creators.tags),
-           notes=COALESCE(excluded.notes,creators.notes), tier=COALESCE(excluded.tier,creators.tier), updated_at=datetime('now')`
-      ).bind(crypto.randomUUID(), handle, r.name ?? null, r.niche ?? null, r.city ?? null, r.state ?? null, r.language ?? null, r.gender ?? null,
-        followers, int(r.avg_views), er != null && isFinite(er) ? er : null, r.email ?? null, r.phone ?? null, int(r.rate_reel), int(r.rate_story),
-        int(r.rate_post), r.tags ?? null, r.notes ?? null, tierFor(followers)));
-    }
-    const before = (await env.DB.prepare("SELECT COUNT(*) n FROM creators").first())?.n ?? 0;
-    for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
-    const after = (await env.DB.prepare("SELECT COUNT(*) n FROM creators").first())?.n ?? 0;
-    const added = after - before, updated = stmts.length - added;
-    msg = `Imported ${stmts.length} rows: ${added} new creators, ${updated} updated.`;
+    const r = await importCreators(rows);
+    msg = importMessage(r);
+    await audit({ kind: "team", id: me.id }, "creators.import", "creators", null, r);
   } catch (e) { msg = e instanceof Error ? e.message : "Something went wrong."; bad = true; }
   redirect(flashUrl("/team/creators", bad ? "err" : "ok", msg));
 }
@@ -103,9 +83,25 @@ async function shortlistSelected(fd) {
   redirect(`${flashUrl(`/team/campaigns/${encodeURIComponent(campaign)}`, "ok", shortlistMessage(r))}#applicants`);
 }
 
+async function getPhotos() {
+  "use server";
+  const me = await requireTeam("shortlist", "/team/creators");
+  const r = await syncPhotos();
+  await audit({ kind: "team", id: me.id }, "creators.photos", "creators", null, { done: r.done, missing: r.missing, left: r.left });
+  const bits = [`${r.done} updated from Instagram`, r.missing && `${r.missing} private or personal accounts`, `${r.left.toLocaleString("en-IN")} still to do`].filter(Boolean).join(", ");
+  redirect(`${flashUrl("/team/creators", r.stopped && !r.done ? "err" : "ok", `${bits}.${r.stopped ? ` ${r.stopped}` : ""}`)}#photos`);
+}
+
 export default async function Page({ searchParams }) {
   const me = await requireTeam();
   const u = searchParams ?? {};
+  // Everything that doesn't depend on the search starts now and is collected further down, so the waits overlap.
+  const soon = {
+    photos: photoStatus().catch(() => null),
+    targets: shortlistTargets(),
+    total: env.DB.prepare("SELECT COUNT(*) n FROM creators").first().catch(() => null),
+    statuses: env.DB.prepare("SELECT DISTINCT status FROM creators WHERE status IS NOT NULL").all().catch(() => ({ results: [] })),
+  };
   const ig = metaReady(env);
 
   // One-sentence search (typed or spoken in the box at the top): split it into the finder's fields and show results.
@@ -138,7 +134,8 @@ export default async function Page({ searchParams }) {
   });
   const aiAsked = hasInput(fields);
   const saidAsk = typeof u.said === "string" && u.said.trim() !== "";
-  const targets = await shortlistTargets();
+  const targets = await soon.targets;
+  const photos = await soon.photos;
   const backUrl = "/team/creators?" + new URLSearchParams(Object.entries(u).filter(([k, v]) => typeof v === "string" && !["ok", "err"].includes(k))).toString();
   // The same search, as a brief for the Discover page ("No matches? Find new creators online").
   const discoverBrief = (typeof u.said === "string" && u.said.trim()) ? u.said.trim().slice(0, 300)
@@ -198,15 +195,14 @@ export default async function Page({ searchParams }) {
       }
     }
     pf = await platformsFor(env, rows.map((r) => r.id));
-    total = (await env.DB.prepare("SELECT COUNT(*) n FROM creators").first())?.n ?? 0;
+    total = (await soon.total)?.n ?? 0;
     // Stored statuses outside the standard list (e.g. "active") still get a filter option.
-    extraStatuses = ((await env.DB.prepare("SELECT DISTINCT status FROM creators WHERE status IS NOT NULL").all().catch(() => ({ results: [] }))).results ?? []).map((r) => r.status).filter((x) => x && !CREATOR_STATUSES.includes(x));
+    extraStatuses = ((await soon.statuses).results ?? []).map((r) => r.status).filter((x) => x && !CREATOR_STATUSES.includes(x));
   } catch (e) { dbErr = e instanceof Error ? e.message : String(e); }
   let matched = rows.length, sugg = [];
   if (ai && !dbErr && !seed) {
     matched = Number((await env.DB.prepare(`SELECT COUNT(*) n FROM creators WHERE ${where.join(" AND ")}`).bind(...args).first().catch(() => null))?.n ?? rows.length);
-    sugg = await suggestions(ai.filters, base, matched).catch(() => []);
-    await logSearch(me.email, ai.mode, ai.filters, matched, Date.now() - t0);
+    [sugg] = await Promise.all([suggestions(ai.filters, base, matched).catch(() => []), logSearch(me.email, ai.mode, ai.filters, matched, Date.now() - t0)]);
   }
   const addHref = (add) => {
     const sp = new URLSearchParams();
@@ -225,20 +221,28 @@ export default async function Page({ searchParams }) {
   const lb = lookup ? erBand(lookup.engagement_rate, lookup.followers) : null;
 
   // Read-only roll-up of the whole database for the KPI strip. A failure only blanks the tiles.
-  const kpi = await env.DB.prepare(
+  const kpiQ = env.DB.prepare(
     `SELECT COUNT(*) n, SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) v, AVG(engagement_rate) er,
             SUM(CASE WHEN EXISTS (SELECT 1 FROM creator_accounts a WHERE a.creator_id = creators.id) THEN 1 ELSE 0 END) logins
      FROM creators WHERE COALESCE(status, '') <> 'blacklisted'`
   ).first().catch(() => null);
+  const since = new Date(Date.now() - 84 * 864e5).toISOString().replace("T", " ").slice(0, 19);
+  const [kpi, joinedAt, toReview, dbTiers] = await Promise.all([
+    kpiQ,
+    // Sign-ups per week for the Creators tile (read-only; created_at is stored as UTC text).
+    env.DB.prepare("SELECT created_at FROM creators WHERE created_at >= ? AND COALESCE(status, '') <> 'blacklisted'").bind(since).all().then((r) => (r.results ?? []).map((x) => x.created_at)).catch(() => []),
+    // Review queue: newest creators with no quality score yet (read-only).
+    env.DB.prepare("SELECT id, name, handle, followers, city, created_at, COUNT(*) OVER () total FROM creators WHERE quality_score IS NULL AND COALESCE(status, '') <> 'blacklisted' ORDER BY created_at DESC LIMIT 5").all().then((r) => r.results ?? []).catch(() => []),
+    // Size bar for the whole database; not needed when a search is on.
+    filtered ? null : env.DB.prepare(
+      `SELECT COALESCE(NULLIF(tier, ''), CASE WHEN followers IS NULL THEN NULL WHEN followers < 10000 THEN 'Nano' WHEN followers < 100000 THEN 'Micro'
+         WHEN followers < 500000 THEN 'Mid' WHEN followers < 1000000 THEN 'Macro' ELSE 'Mega' END) t, COUNT(*) n
+       FROM creators WHERE COALESCE(status, '') <> 'blacklisted' GROUP BY 1`
+    ).all().then((r) => r.results ?? []).catch(() => null),
+  ]);
   const kn = (v) => (kpi ? Number(v || 0) : "—");
-  // Sign-ups per week for the Creators tile (read-only; created_at is stored as UTC text).
-  const joinedAt = await env.DB.prepare("SELECT created_at FROM creators WHERE created_at >= ? AND COALESCE(status, '') <> 'blacklisted'")
-    .bind(new Date(Date.now() - 84 * 864e5).toISOString().replace("T", " ").slice(0, 19)).all().then((r) => (r.results ?? []).map((x) => x.created_at)).catch(() => []);
   const joined = weekSeries(joinedAt, Date.now(), 12);
   const joinedN = joined.reduce((a, b) => a + b, 0);
-  // Review queue: newest creators with no quality score yet (read-only).
-  const toReview = await env.DB.prepare("SELECT id, name, handle, followers, city, created_at, COUNT(*) OVER () total FROM creators WHERE quality_score IS NULL AND COALESCE(status, '') <> 'blacklisted' ORDER BY created_at DESC LIMIT 5")
-    .all().then((r) => r.results ?? []).catch(() => []);
   const toReviewN = Number(toReview[0]?.total || 0);
   const avgEr = kpi?.er != null ? `${Number(kpi.er).toFixed(1)}%` : "—";
   // Sort chips keep every other filter in the link.
@@ -249,22 +253,19 @@ export default async function Page({ searchParams }) {
     const qs = sp.toString();
     return `/team/creators${qs ? `?${qs}` : ""}`;
   };
+  const asTable = u.view === "table";
+  const viewHref = (v) => { const sp = new URLSearchParams(sortHref(sort).split("?")[1] || ""); sp.delete("view"); if (v === "table") sp.set("view", "table"); const qs = sp.toString(); return `/team/creators${qs ? `?${qs}` : ""}#finder`; };
   const SORTS = [["followers", "Biggest first"], ["er", "Best engagement"], ["quality", "Best quality score"], ["new", "Newest"]];
   const TIERS = ["Nano", "Micro", "Mid", "Macro", "Mega"];
   // The size bar covers every creator it describes: the whole database (read-only roll-up) when nothing is
   // filtered, otherwise every row in this list. Creators without a follower count get their own "Size not known" part.
   const tierOf = (r) => { const t = r.tier || tierFor(r.followers); return TIERS.includes(t) ? t : "Size not known"; };
-  const dbTiers = filtered ? null : await env.DB.prepare(
-    `SELECT COALESCE(NULLIF(tier, ''), CASE WHEN followers IS NULL THEN NULL WHEN followers < 10000 THEN 'Nano' WHEN followers < 100000 THEN 'Micro'
-       WHEN followers < 500000 THEN 'Mid' WHEN followers < 1000000 THEN 'Macro' ELSE 'Mega' END) t, COUNT(*) n
-     FROM creators WHERE COALESCE(status, '') <> 'blacklisted' GROUP BY 1`
-  ).all().then((r) => r.results ?? []).catch(() => null);
   const tierCount = {};
   if (dbTiers) for (const r of dbTiers) { const t = TIERS.includes(r.t) ? r.t : "Size not known"; tierCount[t] = (tierCount[t] || 0) + Number(r.n || 0); }
   else for (const r of rows) tierCount[tierOf(r)] = (tierCount[tierOf(r)] || 0) + 1;
   const tierParts = [...TIERS, "Size not known"].map((t) => ({ label: t, n: tierCount[t] || 0 })).filter((x) => x.n > 0);
   const tierTotal = tierParts.reduce((a, x) => a + x.n, 0);
-  const pg = paginate(rows, u.page, 25);
+  const pg = paginate(rows, u.page, 24);
   const columns = [
     { key: "creator", label: "Creator", render: (c) => (
       <span className="tr-person"><Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={40} />
@@ -275,7 +276,7 @@ export default async function Page({ searchParams }) {
     ) }] : []),
     ...(ai && !seed ? [{ key: "match", label: "Why it matched", render: (c) => <span className="small">{c._why || <span className="muted">bio or tags</span>}</span> }] : []),
     ...(seed ? [{ key: "why", label: "Why similar", render: (c) => <span className="tr-simwhy"><span className="sim-score sm">{c._score}<small>/100</small></span> <span className="small">{c._why}</span></span> }] : []),
-    { key: "talent", label: "Talent · niche", render: (c) => (<>
+    { key: "talent", label: "Talent · niche", render: (c) => (!has.talent(c) ? <span className="muted">—</span> : <>
       <span className="tr-why">{(c.skills || "").split(",").filter(Boolean).slice(0, 2).map((s) => <span key={s} className="tag">{s.trim()}</span>)}{c.niche && <span className="tag">{nicheLabel(c.niche.split(",")[0])}</span>}</span>
       {(pf[c.id]?.length > 0 || audienceSummary(c)) && <div className="finder-meta">{(pf[c.id] ?? []).map((p) => <span key={p.platform} className="pf-chip" title={PLATFORM_LABEL[p.platform]}>{PLATFORM_LABEL[p.platform]}{p.followers != null ? ` ${compact(p.followers)}` : ""}</span>)}{audienceSummary(c) && <span className="aud-line">Audience: {audienceSummary(c)}</span>}</div>}
     </>) },
@@ -286,6 +287,11 @@ export default async function Page({ searchParams }) {
     { key: "rate", label: "Reel rate", num: true, render: (c) => (c.rate_reel ? inrFull(c.rate_reel) : <span className="muted">—</span>) },
     { key: "status", label: "Status", render: (c) => <Pill>{creatorStatusLabel(c.status)}</Pill> },
   ];
+  // A column where nobody on this page has a value is only noise, so it is left out until there is something to show.
+  const has = { talent: (c) => c.niche || c.skills || pf[c.id]?.length || audienceSummary(c), city: (c) => c.city, er: (c) => c.engagement_rate != null, quality: (c) => c.quality_score != null, rate: (c) => c.rate_reel, status: (c) => (c.status || "new") !== "new" };
+  const shownCols = columns.filter((c) => !has[c.key] || pg.rows.some(has[c.key]));
+  const activeFilters = [fields.talent, fields.name, fields.city, fields.language, fields.followers, q, fGender, u.er, fStatus, fAud, fACity, fAge, fLike].filter(Boolean).length + (fPf.length ? 1 : 0);
+  const moreOpen = Boolean(fGender || u.er || fStatus || fAud || fACity || fAge || fPf.length || fLike);
 
   return (
     <TeamShell active="finder" email={me.email} role={me.role}>
@@ -311,10 +317,10 @@ export default async function Page({ searchParams }) {
         </div>
       )}
 
-      <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${total} creators in the database`}
-        sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "Showing the first 200. Narrow the filters." : "Filter by talent, niche, city, language, size, audience and platforms."}>
-        <details className="cx-filters-fold" open={!saidAsk}>
-        <summary>{saidAsk ? "Edit filters" : "Filters"}</summary>
+      <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${Number(total).toLocaleString("en-IN")} creators in the database`}
+        sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "You can page through the first 200 here. Search or filter to reach the rest." : "Filter by talent, niche, city, language, size, audience and platforms."}>
+        <details className="cx-filters-fold cx-filters-btn" open={filtered && !saidAsk && !rows.length}>
+        <summary>Filters{activeFilters ? <b>{activeFilters}</b> : null}</summary>
         <form className="panel filters" method="get">
           <div className="fld"><label htmlFor="f-tc-talent">Talent or niche</label><input id="f-tc-talent" name="talent" defaultValue={fields.talent} placeholder="gym guys, dancers, food bloggers…" /></div>
           <div className="fld"><label htmlFor="f-tc-name">Name or @handle</label><input id="f-tc-name" name="name" defaultValue={fields.name} placeholder="Any" /></div>
@@ -323,12 +329,13 @@ export default async function Page({ searchParams }) {
           <div className="fld"><label htmlFor="f-tc-followers">Followers</label><input id="f-tc-followers" name="followers" defaultValue={fields.followers} placeholder="50k to 2 lakh, micro, 1M+" /></div>
           <div className="fld"><label htmlFor="f-team-creators-q-1">Anything else</label><input id="f-team-creators-q-1" name="q" defaultValue={q} placeholder="Bio, tag, note…" /></div>
           <button className="btn plum" type="submit">Search</button>
+          {filtered && <a className="btn ghost" href="/team/creators">Clear</a>}
+          <details className="cx-more finder-fold" open={moreOpen}><summary>More filters</summary>
+          <div className="finder-more">
           <div className="fld"><label htmlFor="f-team-creators-gender-6">Gender</label><select id="f-team-creators-gender-6" name="gender" defaultValue={fGender}><option value="">Any</option>{["Female", "Male", "Other"].map((s) => <option key={s}>{s}</option>)}</select></div>
           <div className="fld"><label htmlFor="f-team-creators-er-7">Min engagement %</label><input id="f-team-creators-er-7" name="er" defaultValue={u.er ?? ""} placeholder="e.g. 2" /></div>
           <div className="fld"><label htmlFor="f-team-creators-status-8">Status</label><select id="f-team-creators-status-8" name="status" defaultValue={fStatus}><option value="">Any</option>{[...CREATOR_STATUSES, ...extraStatuses].map((s) => <option key={s} value={s}>{creatorStatusLabel(s)}</option>)}</select></div>
           <div className="fld"><label htmlFor="f-team-creators-sort-9">Sort</label><select id="f-team-creators-sort-9" name="sort" defaultValue={sort}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-          {filtered && <a className="btn ghost" href="/team/creators">Clear</a>}
-          <div className="finder-more">
             <div className="fld"><label htmlFor="f-team-creators-like">Find creators like</label><input id="f-team-creators-like" name="like" defaultValue={u.like ?? ""} placeholder="@handle" autoCapitalize="none" spellCheck={false} /></div>
             <div className="fld"><label htmlFor="f-team-creators-aud">Audience mostly</label><select id="f-team-creators-aud" name="aud" defaultValue={fAud}><option value="">Any</option><option value="women">Women (60%+)</option><option value="men">Men (60%+)</option></select></div>
             <div className="fld"><label htmlFor="f-team-creators-acity">Audience city</label><input id="f-team-creators-acity" name="acity" list="cities" defaultValue={fACity} placeholder="In their top cities" /></div>
@@ -338,12 +345,13 @@ export default async function Page({ searchParams }) {
               <div className="chips">{PLATFORMS.map((p) => <label key={p.id} className="chip"><input type="checkbox" name="pf" value={p.id} defaultChecked={fPf.includes(p.id)} /><span>{p.label}</span></label>)}</div>
             </fieldset>
           </div>
+          </details>
         </form>
         </details>
         <datalist id="cities">{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
         {ai && (
           <div className="ai-read tr-gap" data-testid="ai-read" id="understood">
-            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : ai.mode === "rules" ? "Understood instantly" : "Read by Claude"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
+            <p className="ai-read__h"><b>{ai.mode === "keyword" ? "Keyword search" : ai.mode === "rules" ? "Understood instantly" : "Read by AI"}</b>{ai.mode === "cache" ? " · from the last 24 hours" : ""} · {matched.toLocaleString("en-IN")} {matched === 1 ? "creator" : "creators"}</p>
             <div className="chips">
               {ai.filters.niches.length > 0 && <span className="tag">Talent: {ai.filters.niches.join(", ")}</span>}
               {ai.filters.names.length > 0 && <span className="tag">Name: {ai.filters.names.join(", ")}</span>}
@@ -352,7 +360,7 @@ export default async function Page({ searchParams }) {
               {fGender && <span className="tag">Gender: {fGender}</span>}
               {(ai.filters.followersMin != null || ai.filters.followersMax != null) && <span className="tag">Followers: {ai.filters.followersMin != null && ai.filters.followersMax != null ? `${fmtN(ai.filters.followersMin)} to ${fmtN(ai.filters.followersMax)}` : ai.filters.followersMin != null ? `${fmtN(ai.filters.followersMin)} and up` : `up to ${fmtN(ai.filters.followersMax)}`}</span>}
             </div>
-            {ai.note && <p className="hint" style={{ margin: "8px 0 0" }}>{ai.note}{(me.role === "owner" || me.role === "admin") && ai.mode === "keyword" ? <> <a className="link" href="/team/admin/ai">Set up Claude</a></> : null}</p>}
+            {ai.note && <p className="hint" style={{ margin: "8px 0 0" }}>{ai.note}{(me.role === "owner" || me.role === "admin") && ai.mode === "keyword" ? <> <a className="link" href="/team/admin/ai">Set up AI</a></> : null}</p>}
             {sugg.length > 0 && <div className="ai-sugg"><span className="hint">Widen the search:</span>{sugg.map((s) => <a key={s.label} className="chip" href={addHref(s.add)}>{s.label} <b>+{s.extra.toLocaleString("en-IN")}</b></a>)}</div>}
           </div>
         )}
@@ -360,6 +368,7 @@ export default async function Page({ searchParams }) {
         {fLike && !seed && !dbErr && <div className="note bad tr-gap">No creator @{fLike} in the database yet. Look them up on Instagram above, then search again.</div>}
         {!seed && <div className="tr-gap"><FilterBar label="Sort creators">
           <FilterChips name="sort" label="Sort by" current={sort} hrefFor={sortHref} options={SORTS.map(([value, label]) => ({ value, label }))} />
+          <FilterChips name="view" label="View" current={asTable ? "table" : "cards"} hrefFor={viewHref} options={[{ value: "cards", label: "Cards" }, { value: "table", label: "Table" }]} />
         </FilterBar></div>}
         {targets.length > 0 && pg.rows.length > 0 && (
           <form id="bulk-shortlist" action={shortlistSelected} className="cx-bulk">
@@ -372,10 +381,22 @@ export default async function Page({ searchParams }) {
             <button className="cx-btn pri">Add to shortlist</button>
           </form>
         )}
-        <DataTable caption="Creators" columns={columns} rows={pg.rows} rowHref={(c) => `/team/creators/${c.id}`} scroll
+        {pg.rows.length > 0 && !asTable && !seed && <ul className="cx-people" aria-label="Creators">{pg.rows.map((c) => {
+          const facts = [has.talent(c) && (c.niche || c.skills || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", "), c.city, c.engagement_rate != null && `${c.engagement_rate}% engagement`, c.rate_reel && `${inrFull(c.rate_reel)} a reel`, c.quality_score != null && `Quality ${c.quality_score}`].filter(Boolean);
+          return (
+            <li key={c.id} className="cx-person">
+              {targets.length > 0 && <label className="cx-pick" title="Tick to add to a campaign shortlist"><input type="checkbox" name="ids" value={c.id} form="bulk-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>}
+              <Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={64} />
+              <span className="cx-person__n"><a href={`/team/creators/${c.id}`}>{c.name || c.handle}{c.verified ? " ✓" : ""}</a></span>
+              <span className="cx-person__h">@{c.handle}</span>
+              <span className="cx-person__f">{c.followers != null ? <><b>{compact(c.followers)}</b>followers<em>{tierOf(c)}</em></> : "Followers not known"}</span>
+              {(facts.length > 0 || (ai && c._why)) && <p className="cx-person__m">{[...facts, ai && c._why && `Matched: ${c._why}`].filter(Boolean).join(" · ")}</p>}
+            </li>);
+        })}</ul>}
+        {(asTable || seed || !pg.rows.length) && <DataTable caption="Creators" columns={shownCols} rows={pg.rows} rowHref={(c) => `/team/creators/${c.id}`} scroll
           empty={{ title: filtered ? "No creator matches these filters." : "No creators yet.", body: filtered ? "Loosen a filter, or let the agent find new creators online for this search." : "Import your existing sheet below, add creators by hand, find new ones online, or share the creator sign-up page so they join themselves.", action: filtered
             ? <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(discoverBrief)}`}>Discover new creators</a><a className="btn sm" href="/team/creators">Clear the filters</a></span>
-            : <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm" href="#add">Add creators</a><a className="btn sm plum" href="/team/discovery">Discover creators</a></span> }} />
+            : <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm" href="#add">Add creators</a><a className="btn sm plum" href="/team/discovery">Discover creators</a></span> }} />}
         <Pager p={pg} noun={["creator", "creators"]} label="Creator pages" hrefFor={(n) => pageHref(u, n, { path: "/team/creators", hash: "#finder", drop: ["ok", "err", "lerr", "lookup"] })} />
       </Section>
 
@@ -393,6 +414,11 @@ export default async function Page({ searchParams }) {
           <p className="small">{dbTiers ? `All ${tierTotal.toLocaleString("en-IN")} creators in the database.` : rows.length === 200 ? "The first 200 by the current sort." : `All ${rows.length.toLocaleString("en-IN")} in this list.`} Tiers follow followers: Nano under 10K, Micro to 1L, Mid to 5L, Macro to 10L, Mega above.</p>
         </AsideCard>
       }>
+        {photos && (photos.due > 0 || photos.have > 0) && <Section id="photos" title="Instagram photos" sub={`${photos.have.toLocaleString("en-IN")} with a photo, ${photos.due.toLocaleString("en-IN")} still to fetch${photos.missing ? `, ${photos.missing.toLocaleString("en-IN")} private or personal` : ""}.`}>
+          <Card>{ig ? <form action={getPhotos} className="row" style={{ gap: 12, flexWrap: "wrap" }}><button className="btn plum" disabled={!photos.due || !photos.hourLeft}>Get photos and follower counts</button>
+            <span className="hint">{photos.hourLeft ? "Takes under a minute, biggest accounts first. Instagram allows about 180 an hour, and a daily job continues on its own." : "This hour's Instagram limit is used up. Try again in an hour."}</span></form>
+            : <p className="hint" style={{ margin: 0 }}>Photos and live follower counts start once Instagram is connected.</p>}</Card>
+        </Section>}
         <Section id="lookup" title="Look up on Instagram" actions={ig ? <Pill tone="done">Instagram connected</Pill> : <Pill tone="wait">Instagram not connected</Pill>}>
           <Card>
             <form method="get" className="row tr-fields">

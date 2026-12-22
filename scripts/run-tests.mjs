@@ -34,5 +34,6 @@ for (const f of files) {
   });
 }
 const built = readdirSync(out).map((f) => join(out, f));
-const r = spawnSync(process.execPath, ["--test", "--test-reporter=spec", ...built], { stdio: "inherit", cwd: root, env: process.env });
+// Integration files share one database, so they run one at a time; in parallel they change each other's counts.
+const r = spawnSync(process.execPath, ["--test", ...(kind === "unit" ? [] : ["--test-concurrency=1"]), "--test-reporter=spec", ...built], { stdio: "inherit", cwd: root, env: process.env });
 process.exit(r.status ?? 1);

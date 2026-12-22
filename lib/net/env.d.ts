@@ -5,6 +5,7 @@ interface Env {
   META_IG_USER_ID?: string;
   META_APP_SECRET?: string;
   META_VERIFY_TOKEN?: string;
+  OPENAI_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
   AI_MODEL?: string;
   COLATCH_FEE_PCT?: string;

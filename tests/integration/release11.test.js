@@ -76,13 +76,13 @@ test("the daily caps stop Claude calls before any request is sent", async () => 
   const { overCap, caps, callClaude } = await import("@/lib/net/aikey");
   const { perUser } = caps();
   for (let i = 0; i < perUser; i++) await db.prepare("INSERT INTO ai_usage (feature, model, ok, ms, actor) VALUES ('creator_search','m',1,1,'u-cap')").run();
-  assert.match(await overCap("u-cap"), /daily Claude limit/);
+  assert.match(await overCap("u-cap"), /daily AI limit/);
   assert.equal(await overCap("someone-else"), null);
   const realFetch = globalThis.fetch;
   let sent = 0;
   globalThis.fetch = async () => { sent++; throw new Error("should not be called"); };
   try {
-    await assert.rejects(() => callClaude({ feature: "creator_search", system: "s", user: "u", key: "sk-ant-x", actor: "u-cap" }), /daily Claude limit/);
+    await assert.rejects(() => callClaude({ feature: "creator_search", system: "s", user: "u", key: "sk-ant-x", actor: "u-cap" }), /daily AI limit/);
     assert.equal(sent, 0);
   } finally { globalThis.fetch = realFetch; }
 });

@@ -2,10 +2,10 @@
 //
 // How it works (agreed with Yogesh and debated with ChatGPT, Dec 2026; see the project doc
 // claude/connect-discovery-agent.md and claude/connect-data-sources-rule.md):
-//   1. Research: Claude, with Anthropic's web search tool, reads public web pages (news, agency rosters, creators'
+//   1. Research: the AI (ChatGPT by default, see aikey.ts), with its web search tool, reads public web pages (news, agency rosters, creators'
 //      own sites, credible lists). Instagram, Facebook, YouTube and TikTok pages are blocked from that search:
 //      platform data comes only from the platforms' official APIs.
-//   2. Extract: a second Claude call (no tools) turns the research into strict JSON. Every candidate must point to
+//   2. Extract: a second AI call (no tools) turns the research into strict JSON. Every candidate must point to
 //      evidence ids that exist in the search results; anything else is dropped.
 //   3. Confirm: Instagram handles through Meta's official Business Discovery (Colatch's own business account),
 //      YouTube handles through the YouTube Data API (channels.list). Numbers from web pages are never treated as
@@ -89,13 +89,18 @@ export const CANDIDATE_SCHEMA = {
 } as const;
 
 // ------------------------------------------------------------------ research output -> evidence
-/** Pulls the sources the search tool actually returned (and the quotes Claude cited) out of a Messages response. */
+/** The search tool is told to skip these sites, but that filter is known to leak, so results are checked again here. */
+export function blockedUrl(url: string): boolean {
+  try { const h = new URL(url).hostname.toLowerCase(); return BLOCKED_DOMAINS.some((d) => h === d || h.endsWith('.' + d)); } catch { return true; }
+}
+
+/** Pulls the sources the search tool actually returned (and the quotes the AI cited) out of a Messages response. */
 export function collectEvidence(content: any[]): { evidence: Evidence[]; notes: string; searches: number; errors: string[] } {
   const byUrl = new Map<string, Evidence>();
   const errors: string[] = [];
   let searches = 0;
   const add = (url: string, title: string, page_age?: string | null) => {
-    if (!/^https?:\/\//i.test(url)) return null;
+    if (!/^https?:\/\//i.test(url) || blockedUrl(url)) return null;
     if (!byUrl.has(url)) byUrl.set(url, { id: `E${byUrl.size + 1}`, url, title: String(title || '').slice(0, 200), page_age: page_age || null, quotes: [] });
     return byUrl.get(url)!;
   };
@@ -200,15 +205,32 @@ export async function setDiscoveryOff(off: boolean) {
   await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('discovery_off', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").bind(off ? '1' : '0').run();
 }
 
-/** Null when a run may start now, or the reason it may not. Also closes runs stuck for more than 5 minutes. */
-export async function runBlocked(actor: string, db: any = env.DB): Promise<string | null> {
+/** Admins can raise the team's daily search limit (15 by default) for a big push such as the Discovery plan. */
+export const TEAM_CAP_CHOICES = [15, 25, 40, 60];
+export async function teamCap(db: any = env.DB): Promise<number> {
+  const r = await db.prepare("SELECT value FROM app_settings WHERE key='discovery_team_cap'").first().catch(() => null);
+  const n = Number(r?.value);
+  return TEAM_CAP_CHOICES.includes(n) ? n : DISCOVERY_CAPS.team;
+}
+export async function setTeamCap(n: number) {
+  if (!TEAM_CAP_CHOICES.includes(n)) throw new Error('Pick one of the listed limits.');
+  await env.DB.prepare("INSERT INTO app_settings (key, value) VALUES ('discovery_team_cap', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").bind(String(n)).run();
+}
+
+/**
+ * Null when a run may start now, or the reason it may not. Also closes runs stuck for more than 5 minutes.
+ * Plan runs (opts.plan) count against the team's daily limit but not the person's: one admin presses Run the plan.
+ */
+export async function runBlocked(actor: string, db: any = env.DB, opts: { plan?: boolean } = {}): Promise<string | null> {
   if (await discoveryOff()) return 'The Discovery agent is switched off by an admin.';
   await db.prepare(`UPDATE discovery_runs SET state='failed', error='Stopped: took longer than ${DISCOVERY_CAPS.staleMinutes} minutes.', finished_at=now()
     WHERE state='running' AND started_at < now() - interval '${DISCOVERY_CAPS.staleMinutes} minutes'`).run().catch(() => {});
   const running = await db.prepare("SELECT COUNT(*) n FROM discovery_runs WHERE state='running'").first();
   if (Number(running?.n || 0) > 0) return 'Another search is running. Try again in a minute.';
   const team = await db.prepare("SELECT COUNT(*) n FROM discovery_runs WHERE started_at >= date_trunc('day', now())").first();
-  if (Number(team?.n || 0) >= DISCOVERY_CAPS.team) return `The team's ${DISCOVERY_CAPS.team} searches for today are used up. They reset at 05:30 IST.`;
+  const cap = await teamCap(db);
+  if (Number(team?.n || 0) >= cap) return `The team's ${cap} searches for today are used up. They reset at 05:30 IST.`;
+  if (opts.plan) return null;
   const mine = await db.prepare("SELECT COUNT(*) n FROM discovery_runs WHERE requested_by = ? AND started_at >= date_trunc('day', now())").bind(actor).first();
   if (Number(mine?.n || 0) >= DISCOVERY_CAPS.perPerson) return `Your ${DISCOVERY_CAPS.perPerson} searches for today are used up. They reset at 05:30 IST.`;
   return null;
@@ -220,7 +242,7 @@ async function knownChannel(channelId: string): Promise<string | null> {
   return null;
 }
 
-async function alreadyKnown(platform: string, handle: string): Promise<string | null> {
+export async function alreadyKnown(platform: string, handle: string): Promise<string | null> {
   const key = await suppressionKey(platform, handle);
   if (await env.DB.prepare('SELECT 1 FROM creator_suppressions WHERE key = ?').bind(key).first()) return 'removed';
   const c = platform === 'youtube'
@@ -235,16 +257,16 @@ async function alreadyKnown(platform: string, handle: string): Promise<string | 
 export type RunResult = { runId: string; found: number; added: number; skipped: Record<string, number>; searches: number; note?: string };
 
 /** One discovery run for a brief, start to finish (about 30-90 seconds). Writes only to discovery_runs and creator_candidates. */
-export async function runDiscovery(brief: string, actor: string): Promise<RunResult> {
+export async function runDiscovery(brief: string, actor: string, opts: { plan?: boolean } = {}): Promise<RunResult> {
   const text = String(brief || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 300);
   if (text.length < 4) throw new ClaudeError('Describe the creators you want, e.g. "fitness creators in Mumbai who speak Hindi".', 0, false, 'other');
   const cfg = await claudeConfig();
-  if (!cfg) throw new ClaudeError('Add the Claude key in Admin › Claude AI first. The Discovery agent uses Claude to read the web.', 0, false, 'auth');
+  if (!cfg) throw new ClaudeError('Add the AI key in Admin › AI key first. The Discovery agent uses it to read the web.', 0, false, 'auth');
   const runId = crypto.randomUUID();
   // Checks and the new run row happen under one lock, so two clicks at once can't both pass the limits.
   const blocked = await env.DB.tx(async (t: any) => {
     await t.prepare('SELECT pg_advisory_xact_lock(727002)').first();
-    const why = await runBlocked(actor, t);
+    const why = await runBlocked(actor, t, opts);
     if (!why) await t.prepare('INSERT INTO discovery_runs (id, brief, requested_by) VALUES (?, ?, ?)').bind(runId, text, actor).run();
     return why;
   });
@@ -302,7 +324,7 @@ export async function runDiscovery(brief: string, actor: string): Promise<RunRes
       if (ok?.meta?.changes !== 0) added++;
     }
     await finish('done', { searches, found: cands.length, added });
-    return { runId, found: cands.length, added, skipped, searches, note: cands.length ? undefined : 'Claude found sources but no creator with a handle it could back with a source.' };
+    return { runId, found: cands.length, added, skipped, searches, note: cands.length ? undefined : 'The agent found sources but no creator with a handle it could back with a source.' };
   } catch (e: any) {
     await finish('failed', { error: e?.message || 'The run failed.' });
     throw e;
@@ -373,7 +395,11 @@ export async function removeAndBlock(platform: string, rawHandle: string, reason
   if (!c) return 'Blocked from future discovery. No creator record existed.';
   if (c.youtube_channel_id) await env.DB.prepare('INSERT INTO creator_suppressions (key, reason) VALUES (?, ?) ON CONFLICT (key) DO NOTHING').bind(await suppressionKey('youtube_id', c.youtube_channel_id), reason.slice(0, 120)).run();
   const deals = await env.DB.prepare('SELECT COUNT(*) n FROM creator_deals WHERE creator_id = ?').bind(c.id).first().catch(() => ({ n: 0 }));
-  if (c.source === 'discovery' && Number(deals?.n || 0) === 0) {
+  const joined = await env.DB.prepare('SELECT COUNT(*) n FROM creator_accounts WHERE creator_id = ?').bind(c.id).first();
+  const pic = await env.DB.prepare('SELECT profile_pic FROM creators WHERE id = ?').bind(c.id).first();
+  if (pic?.profile_pic) await (await import('./blob')).deleteBlob(pic.profile_pic);
+  // Creators we found or imported from a sheet, who never joined: everything we hold goes, phone and email included.
+  if (['discovery', 'csv'].includes(c.source) && Number(deals?.n || 0) === 0 && Number(joined?.n || 0) === 0) {
     await env.DB.prepare('DELETE FROM creators WHERE id = ?').bind(c.id).run();
     return 'Creator deleted and blocked from future discovery.';
   }

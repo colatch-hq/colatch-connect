@@ -17,7 +17,8 @@ const CONFIG = [
   ["TEAM_SETUP_CODE", "Code to create the first team owner", false],
   ["TEAM_ALERTS_EMAIL", "Team inbox for alerts", false],
   ["BLOB_READ_WRITE_TOKEN", "Creator image uploads (Vercel Blob)", false],
-  ["ANTHROPIC_API_KEY", "AI brief and matching (Anthropic)", false],
+  ["OPENAI_API_KEY", "ChatGPT key, only if it isn't saved in Admin › AI key", false],
+  ["SETTINGS_ENCRYPTION_KEY", "Locks the AI key saved in Admin › AI key", true],
   ["GEMINI_API_KEY", "AI helpers (Gemini)", false],
   ["CRON_SECRET", "Scheduled jobs (Vercel Cron sends it; jobs are off without it)", false],
 ];

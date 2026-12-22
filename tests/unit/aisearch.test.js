@@ -96,7 +96,9 @@ test("the Claude key is sealed with AES-GCM and only opens with the same secret"
 
 test("key format checks", () => {
   assert.match(keyProblem(""), /Paste/);
-  assert.match(keyProblem("sk-proj-abc"), /Anthropic/);
+  assert.match(keyProblem("abc"), /OpenAI/);
+  assert.match(keyProblem("sk-proj-abc"), /cut off/);
+  assert.equal(keyProblem("sk-proj-" + "a".repeat(60)), null);
   assert.match(keyProblem("sk-ant- with space"), /spaces/);
   assert.equal(keyProblem("sk-ant-" + "a".repeat(60)), null);
 });

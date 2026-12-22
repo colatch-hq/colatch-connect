@@ -224,7 +224,7 @@ export function rulesSuffice(raw: Fields): boolean {
   return talentOk && cityOk && langOk && folOk;
 }
 
-/** JSON Schema for Anthropic structured outputs. Our own validateFilters() still checks every value afterwards. */
+/** JSON Schema for structured outputs. Our own validateFilters() still checks every value afterwards. */
 export const FILTER_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -294,9 +294,9 @@ export async function interpret(raw: Fields, opts: { actor?: string | null; pool
   const f = normFields(raw);
   const local = localInterpret(f);
   if (rulesSuffice(f)) return { filters: local, mode: 'rules' };
-  if (opts.pool === 0) return { filters: local, mode: 'keyword', note: 'No creators in the database yet, so Claude was not asked. Import creators to search them.' };
+  if (opts.pool === 0) return { filters: local, mode: 'keyword', note: 'No creators in the database yet, so the AI was not asked. Import creators to search them.' };
   const cfg = await claudeConfig().catch(() => null);
-  if (!cfg) return { filters: local, mode: 'keyword', note: 'No Claude key is set, so words the rules do not know are searched as typed.' };
+  if (!cfg) return { filters: local, mode: 'keyword', note: 'No AI key is set, so words the rules do not know are searched as typed.' };
   const ckey = await sha(JSON.stringify([PROMPT_VERSION, cfg.model, f.talent.toLowerCase(), f.name.toLowerCase(), f.city.toLowerCase(), f.language.toLowerCase(), f.followers.toLowerCase()]));
   const hit = await env.DB.prepare("SELECT filters FROM ai_search_cache WHERE key = ? AND at > now() - interval '24 hours'").bind(ckey).first().catch(() => null);
   if (hit?.filters) {
@@ -307,12 +307,12 @@ export async function interpret(raw: Fields, opts: { actor?: string | null; pool
     const user = JSON.stringify({ talent: f.talent, name: f.name, city: f.city, language: f.language, followers: f.followers });
     const text = await callClaude({ feature: 'creator_search', system: SYSTEM, user, maxTokens: 512, timeoutMs: 8000, schema: FILTER_SCHEMA, actor: opts.actor });
     const v = validateFilters(extractJson(text));
-    if (!v) return { filters: local, mode: 'keyword', note: 'Claude gave an answer we could not use, so this is keyword search.' };
+    if (!v) return { filters: local, mode: 'keyword', note: 'The AI gave an answer we could not use, so this is keyword search.' };
     await env.DB.prepare('INSERT INTO ai_search_cache (key, filters) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET filters = EXCLUDED.filters, at = now()')
       .bind(ckey, JSON.stringify(v)).run().catch(() => {});
     return { filters: pinExplicit(v, f, local), mode: 'ai' };
   } catch (e: any) {
-    return { filters: local, mode: 'keyword', note: `${e?.message || 'Claude is not reachable.'} Showing keyword search.` };
+    return { filters: local, mode: 'keyword', note: `${e?.message || 'The AI is not reachable.'} Showing keyword search.` };
   }
 }
 
@@ -433,20 +433,18 @@ export async function suggestions(f: Filters, base: { where: string[]; args: any
     const r = await env.DB.prepare(`SELECT COUNT(*) n FROM creators ${all.length ? 'WHERE ' + all.join(' AND ') : ''}`).bind(...base.args, ...w.args).first().catch(() => null);
     return Number(r?.n || 0);
   };
-  const out: Suggestion[] = [];
+  // All counted at the same time: one after another, each would wait for a full trip to the database.
+  const jobs: Array<Promise<Suggestion>> = [];
   for (const n of f.relatedNiches.slice(0, 4)) {
-    const total = await count({ niches: [...f.niches, n] });
-    if (total > current) out.push({ label: `Add ${n}`, add: { talent: n }, extra: total - current });
+    jobs.push(count({ niches: [...f.niches, n] }).then((total) => ({ label: `Add ${n}`, add: { talent: n }, extra: total - current })));
   }
   for (const c of f.relatedCities.slice(0, 3)) {
-    const total = await count({ cities: [...f.cities, c] });
-    if (total > current) out.push({ label: `Include ${c}`, add: { city: c }, extra: total - current });
+    jobs.push(count({ cities: [...f.cities, c] }).then((total) => ({ label: `Include ${c}`, add: { city: c }, extra: total - current })));
   }
   if (f.followersMin != null || f.followersMax != null) {
-    const total = await count({ followersMin: null, followersMax: null });
-    if (total > current) out.push({ label: 'Any follower count', add: { followers: '' }, extra: total - current });
+    jobs.push(count({ followersMin: null, followersMax: null }).then((total) => ({ label: 'Any follower count', add: { followers: '' }, extra: total - current })));
   }
-  return out.sort((a, b) => b.extra - a.extra).slice(0, 5);
+  return (await Promise.all(jobs)).filter((s) => s.extra > 0).sort((a, b) => b.extra - a.extra).slice(0, 5);
 }
 
 /** One row per search for the admin log. Stores what was understood, not who the creators were. */

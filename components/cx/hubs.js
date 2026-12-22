@@ -18,7 +18,7 @@ export const FEATURES = {
   "needs": [
    "Nothing extra: Colatch's own data",
    "Meta app approved (public data)",
-   "Anthropic API key"
+   "OpenAI API key"
   ],
   "status": "After its dependency"
  },
@@ -81,7 +81,7 @@ export const FEATURES = {
  },
  "Instant shortlist": {
   "needs": [
-   "Anthropic API key",
+   "OpenAI API key",
    "Nothing extra: Colatch's own data"
   ],
   "status": "After its dependency"
@@ -135,7 +135,7 @@ export const FEATURES = {
  "Deal terms, change requests, summaries": {
   "needs": [
    "Nothing extra: Colatch's own data",
-   "Anthropic API key"
+   "OpenAI API key"
   ],
   "status": "After its dependency"
  },
@@ -184,7 +184,7 @@ export const FEATURES = {
    "A signed partner",
    "Meta app approved (public data)",
    "Meta app approved + brand connects",
-   "Anthropic API key"
+   "OpenAI API key"
   ],
   "status": "After its dependency"
  },

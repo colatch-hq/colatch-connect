@@ -16,6 +16,7 @@ export const TEAM_NAV = [
     { key: "brands", label: "Brands", icon: "brands", href: "/team/brands", count: "brands" },
     { key: "agencies", label: "Agencies", icon: "agency", href: "/team/f/agencies" },
     { key: "campaigns", label: "Campaigns", icon: "campaigns", href: "/team/campaigns", count: "campaigns", also: ["shortlist-desk"] },
+    { key: "mass", label: "Mass campaigns", icon: "agency", href: "/team/mass" },
     { key: "deals", label: "Deals", icon: "deals", href: "/team/crm", count: "deals", also: ["crm", "offers", "agreements"] },
     { key: "content", label: "Content", icon: "content", href: "/team/f/content", also: ["post-monitor", "proof-desk"] },
   ] },
