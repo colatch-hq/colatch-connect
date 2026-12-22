@@ -8,7 +8,7 @@ import { upsertFromInstagram, compact, erBand, tierFor, int, str, parseCsv, mapC
 import { AGE_BANDS, audienceSummary } from "@/lib/net/audience";
 import { findSimilar } from "@/lib/net/lookalike";
 import { SKILLS, CITIES } from "@/lib/net/match";
-import { interpret, whereFor, rankRows, scoreSql, suggestions, logSearch, hasInput, normFields, splitAsk } from "@/lib/net/aisearch";
+import { interpret, whereFor, rankRows, scoreSql, suggestions, maybes, logSearch, hasInput, normFields, splitAsk } from "@/lib/net/aisearch";
 import VoiceAsk from "@/components/cx/VoiceAsk";
 import { addToShortlist, shortlistMessage, shortlistTargets } from "@/lib/net/shortlist";
 import { audit } from "@/lib/net/security";
@@ -208,10 +208,10 @@ export default async function Page({ searchParams }) {
     // Stored statuses outside the standard list (e.g. "active") still get a filter option.
     extraStatuses = ((await soon.statuses).results ?? []).map((r) => r.status).filter((x) => x && !CREATOR_STATUSES.includes(x));
   } catch (e) { dbErr = e instanceof Error ? e.message : String(e); }
-  let matched = rows.length, sugg = [];
+  let matched = rows.length, sugg = [], maybe = [];
   if (ai && !dbErr && !seed) {
     matched = Number((await env.DB.prepare(`SELECT COUNT(*) n FROM creators WHERE ${where.join(" AND ")}`).bind(...args).first().catch(() => null))?.n ?? rows.length);
-    [sugg] = await Promise.all([suggestions(ai.filters, base, matched).catch(() => []), logSearch(me.email, ai.mode, ai.filters, matched, Date.now() - t0)]);
+    [sugg, maybe] = await Promise.all([suggestions(ai.filters, base, matched).catch(() => []), matched < 12 && !fLike ? maybes(ai.filters, base, rows.map((r) => String(r.id))).catch(() => []) : [], logSearch(me.email, ai.mode, ai.filters, matched, Date.now() - t0)]);
   }
   const addHref = (add) => {
     const sp = new URLSearchParams();
@@ -383,7 +383,7 @@ export default async function Page({ searchParams }) {
           <FilterChips name="sort" label="Sort by" current={sort} hrefFor={sortHref} options={SORTS.map(([value, label]) => ({ value, label }))} />
           <FilterChips name="view" label="View" current={asTable ? "table" : "cards"} hrefFor={viewHref} options={[{ value: "cards", label: "Cards" }, { value: "table", label: "Table" }]} />
         </FilterBar></div>}
-        {targets.length > 0 && pg.rows.length > 0 && (
+        {targets.length > 0 && (pg.rows.length > 0 || maybe.length > 0) && (
           <form id="bulk-shortlist" action={shortlistSelected} className="cx-bulk">
             <input type="hidden" name="back" value={backUrl} />
             <span className="cx-bulk-t">Tick creators, then add them to a campaign shortlist:</span>
@@ -410,6 +410,13 @@ export default async function Page({ searchParams }) {
           empty={{ title: filtered ? "No creator matches these filters." : "No creators yet.", body: filtered ? "Loosen a filter, or let the agent find new creators online for this search." : "Import your existing sheet below, add creators by hand, find new ones online, or share the creator sign-up page so they join themselves.", action: filtered
             ? <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(discoverBrief)}`}>Discover new creators</a><a className="btn sm" href="/team/creators">Clear the filters</a></span>
             : <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm" href="#add">Add creators</a><a className="btn sm plum" href="/team/discovery">Discover creators</a></span> }} />}
+        {maybe.length > 0 && <><h3 className="cx-soch">Might also fit</h3><p className="hint" style={{ margin: "0 0 12px" }}>The talent matches, but some details aren't filled in yet. Open the profile to check.</p>
+          <ul className="cx-people" aria-label="Creators who might fit">{maybe.map((c) => <li key={c.id} className="cx-person">
+            {targets.length > 0 && <label className="cx-pick" title="Tick to add to a campaign shortlist"><input type="checkbox" name="ids" value={c.id} form="bulk-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>}
+            <Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={64} />
+            <span className="cx-person__n"><a href={`/team/creators/${c.id}`}>{c.name || c.handle}</a></span><span className="cx-person__h">@{c.handle}</span>
+            <span className="cx-person__f">{c.followers != null ? <><b>{compact(c.followers)}</b>followers<em>{tierOf(c)}</em></> : "Followers not known"}</span>
+            <p className="cx-person__m">{[(c.niche || c.skills || "").split(",").slice(0, 2).join(", "), c.city, `Check: ${c._gaps.join(", ")}`].filter(Boolean).join(" · ")}</p></li>)}</ul></>}
         <Pager p={pg} noun={["creator", "creators"]} label="Creator pages" hrefFor={(n) => pageHref(u, n, { path: "/team/creators", hash: "#finder", drop: ["ok", "err", "lerr", "lookup"] })} />
       </Section>
 

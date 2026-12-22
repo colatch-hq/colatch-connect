@@ -1,8 +1,9 @@
-import { STAGE_LABEL } from "@/lib/net/mass";
+import { stageLabel } from "@/lib/net/mass";
 import { Pill } from "@/components/ui";
 
 const TONE = { check: "mine", client: "wait", policy: "wait", draft: "wait", draft_check: "mine", insurer: "wait", post: "wait", live_check: "mine", completed: "done", paid: "gold", rejected: "off", dropped: "off" };
-export const StagePill = ({ stage }) => <Pill tone={TONE[stage] || "quiet"}>{STAGE_LABEL[stage] || stage}</Pill>;
+export const StagePill = ({ stage, k }) => <Pill tone={TONE[stage] || "quiet"}>{stageLabel(stage, k)}</Pill>;
+export const FitPill = ({ m }) => (m.fit ? <span title={m.misses || undefined}><Pill tone={{ yes: "done", check: "wait", no: "off" }[m.fit]}>{{ yes: "Fits", check: "Check", no: "Doesn't fit" }[m.fit]}</Pill>{m.misses && <span className="hint" style={{ display: "block", width: 230, marginTop: 4 }}>{m.misses}</span>}</span> : null);
 
 export const STATUS = { setup: ["wait", "Setting up"], open: ["done", "Open"], paused: ["quiet", "Paused"], closed: ["off", "Closed"] };
 export const rs = (paise) => `₹${Math.round(Number(paise) / 100).toLocaleString("en-IN")}`;
@@ -25,6 +26,11 @@ export const MassStyle = () => <style dangerouslySetInnerHTML={{ __html: `
 .mc-pickall label,.mc-tick{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
 .mc-pickall input,.mc-tick input,.mc-check input{width:20px;height:20px;flex:none;accent-color:var(--p700)}
 .mc-check{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:1.5;padding:8px 0;cursor:pointer}
+.mc-q{border:1px solid var(--line-3);border-radius:12px;padding:14px;margin:0 0 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;min-width:0}
+.mc-q>legend{padding:0 6px}.mc-q>.mc-check{padding:0;align-items:center}
+.mc-who{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px;margin-top:14px}.mc-who .hint{margin:6px 0 0}
+.net fieldset.mc-set{border:0;padding:0;margin:0;min-width:0;grid-column:1/-1}.net .mc-set legend{padding:0;margin:0 0 8px;font-size:13px}
+.mc-q>input:not([type=hidden]),.mc-q>select{min-height:44px;width:100%;min-width:0;font:inherit;font-size:16px;color:inherit;background:var(--card,transparent);border:1px solid var(--line-3);border-radius:10px;padding:0 12px}
 .mc-links{display:flex;gap:8px;flex-wrap:wrap}
 .mc-steps.mc-steps{list-style:none;margin:0;padding:0}
 .mc-steps li{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line-3)}

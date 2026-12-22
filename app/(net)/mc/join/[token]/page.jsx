@@ -7,6 +7,7 @@ import { PageHeader, Card, EmptyState } from "@/components/ui";
 import { NETWORK_TEXT } from "@/lib/net/network";
 import { MassStyle } from "@/components/mass/parts";
 import { vendorByJoin, register, MassError, PLATFORMS, CATEGORIES, CONTACT_BY } from "@/lib/net/mass";
+import { parse, rulesText } from "@/lib/net/fit";
 import { sendSoon } from "@/lib/net/massSend";
 import { loginBlocked, recordLogin, logError } from "@/lib/net/security";
 import { clientIp } from "../../../reset/_lib";
@@ -24,7 +25,8 @@ async function join(fd) {
   "use server";
   const token = String(fd.get("t") ?? "");
   const here = `/mc/join/${encodeURIComponent(token)}`;
-  const f = Object.fromEntries(FIELDS.map((k) => [k, String(fd.get(k) ?? "").slice(0, 300)]));
+  const asked = parse((await vendorByJoin(token))?.questions, []).map((q) => `a_${q.id}`);
+  const f = Object.fromEntries([...FIELDS, ...asked].map((k) => [k, String(fd.get(k) ?? "").slice(0, asked.includes(k) ? 200 : 300)]));
   const keep = (msg) => {
     // What they typed survives an error, in this browser only, for 10 minutes.
     cookies().set(KEEP, JSON.stringify(f), { httpOnly: true, secure: true, sameSite: "lax", path: "/mc/join", maxAge: 600 });
@@ -51,6 +53,7 @@ export default async function Page({ params, searchParams }) {
   const open = v.status === "open" && Number(v.active) === 1;
   let was = {};
   if (searchParams?.err) try { was = JSON.parse(cookies().get(KEEP)?.value || "{}") || {}; } catch { was = {}; }
+  const qs = parse(v.questions, []), who = rulesText(parse(v.rules, {}), (p) => PLATFORMS.find(([x]) => x === p)?.[1] || p);
   const input = (k, label, props = {}, hint) => (
     <div className="fld"><label htmlFor={`mc-${k}`}>{label}</label>
       <input id={`mc-${k}`} name={k} defaultValue={was[k] || ""} maxLength={200} aria-describedby={hint ? `mc-${k}-h` : undefined} {...props} />
@@ -62,6 +65,7 @@ export default async function Page({ params, searchParams }) {
       <Flash sp={searchParams} />
       {!open ? <EmptyState title="Registration is closed." body="Ask the person who shared this link when it opens again." /> : (<>
         {v.brief && <Card><h2 style={{ marginTop: 0 }}>About the campaign</h2><p className="mc-pre">{v.brief}</p></Card>}
+        {who.length > 0 && <Card><h2 style={{ marginTop: 0 }}>Who we're looking for</h2><ul style={{ margin: 0, paddingLeft: 18 }}>{who.map((x) => <li key={x}>{x}</li>)}</ul></Card>}
         <Card>
           <form action={join} className="mc-form">
             <input type="hidden" name="t" value={params.token} />
@@ -78,6 +82,9 @@ export default async function Page({ params, searchParams }) {
             {input("state", "State", { autoComplete: "address-level1" })}
             {input("language", "Language you post in")}
             {input("audience_place", "Where most of your followers are", { placeholder: "Gujarat, Mumbai" }, "Optional. City or state is enough.")}
+            {qs.map((q) => { const k = `a_${q.id}`, lab = `${q.label}${q.required ? "" : " (optional)"}`, opts = q.type === "yesno" ? ["Yes", "No"] : q.options;
+              return opts ? <div className="fld" key={k}><label htmlFor={`mc-${k}`}>{lab}</label><select id={`mc-${k}`} name={k} required={!!q.required} defaultValue={was[k] || ""}><option value="">Choose one</option>{opts.map((o) => <option key={o}>{o}</option>)}</select></div>
+                : <div key={k}>{input(k, lab, { required: !!q.required, ...(q.type === "number" ? { inputMode: "numeric" } : {}) })}</div>; })}
             <div className="fld"><label htmlFor="mc-contact">Best way to reach you</label>
               <select id="mc-contact" name="contact_by" defaultValue={was.contact_by || "WhatsApp"}>{CONTACT_BY.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div>

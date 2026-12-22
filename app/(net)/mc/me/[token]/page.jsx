@@ -56,7 +56,7 @@ export default async function Page({ params, searchParams }) {
   const steps = [
     ["Registered", true],
     ["Profile approved", m.client === "approved"],
-    ...(Number(m.needs_policy) ? [["Next step with the Colatch team", m.policy === "issued"]] : []),
+    ...(Number(m.needs_policy) ? [[m.step_name && !Number(m.step_gate) ? m.step_name : "Next step with the Colatch team", m.policy === "issued"]] : []),
     ...(Number(m.needs_draft) ? [["Draft approved", m.draft === "approved" && (!Number(m.needs_insurer) || !!m.insurer_at)]] : []),
     ["Posted and checked", !!m.live_ok_at],
     ["Paid", !!m.paid_at],

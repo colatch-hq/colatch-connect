@@ -36,8 +36,13 @@ export default async function Page({ searchParams }) {
         <div className="fld"><label htmlFor="mk-pay">Payout per creator (₹)</label><input id="mk-pay" name="payout" inputMode="numeric" placeholder="0" /></div>
         <div>
           <label className="mc-check"><input type="checkbox" name="needs_draft" defaultChecked /> <span>Check a draft before posting</span></label>
-          <label className="mc-check"><input type="checkbox" name="needs_insurer" /> <span>The insurer must approve each draft too</span></label>
-          <label className="mc-check"><input type="checkbox" name="needs_policy" /> <span>Includes an insurance policy step. Policy and payout stay locked until written clearance is recorded.</span></label>
+        </div>
+        <div className="fld"><label htmlFor="mk-step">Extra step before content (optional)</label><input id="mk-step" name="step" maxLength={60} list="mk-steps" placeholder="Product delivered" aria-describedby="mk-step-h" />
+          <datalist id="mk-steps">{["Product delivered", "App installed", "Store visited", "Agreement signed", "Insurance policy", "Training done"].map((x) => <option key={x} value={x} />)}</datalist>
+          <p className="hint" id="mk-step-h">Something each creator must finish before they post. Leave empty if there is none.</p></div>
+        <div className="fld"><label htmlFor="mk-appr">Who else must approve drafts? (optional)</label><input id="mk-appr" name="approver" maxLength={60} placeholder="Legal team, brand's agency, insurer" /><p className="hint">Creators can post only after they say yes.</p></div>
+        <div>
+          <label className="mc-check"><input type="checkbox" name="step_gate" /> <span>Lock the extra step and payouts until a written legal clearance is recorded. Always on for insurance, loans and investments.</span></label>
         </div>
         <button className="btn-foil">Create campaign</button>
       </form>
