@@ -281,10 +281,10 @@ export async function runDiscovery(brief: string, actor: string, opts: { plan?: 
     // 1. Research with web search (at most 5 searches; one continuation if the API pauses a long turn).
     const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: DISCOVERY_CAPS.searches, blocked_domains: BLOCKED_DOMAINS, user_location: { type: 'approximate', country: 'IN' } }];
     const user = `Brief from the Colatch team: ${text}\nFind up to ${DISCOVERY_CAPS.candidates} matching Indian creators on Instagram or YouTube.`;
-    let res = await callClaude({ feature: 'discovery_research', system: RESEARCH_SYSTEM, user, tools, maxTokens: 3000, timeoutMs: 70000, raw: true, actor });
+    let res = await callClaude({ feature: 'discovery_research', system: RESEARCH_SYSTEM, user, tools, maxTokens: 6000, timeoutMs: 70000, raw: true, actor });
     let content: any[] = res.content || [];
     if (res.stop_reason === 'pause_turn' && left() > 45000) {
-      res = await callClaude({ feature: 'discovery_research', system: RESEARCH_SYSTEM, tools, maxTokens: 3000, timeoutMs: Math.min(30000, left() - 40000), raw: true, actor,
+      res = await callClaude({ feature: 'discovery_research', system: RESEARCH_SYSTEM, tools, maxTokens: 6000, timeoutMs: Math.min(30000, left() - 40000), raw: true, actor,
         messages: [{ role: 'user', content: user }, { role: 'assistant', content }] });
       content = [...content, ...(res.content || [])];
     }
