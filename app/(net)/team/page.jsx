@@ -178,6 +178,21 @@ export default async function Page({ searchParams }) {
               ))}</div> : <Empty title="No posts tracked yet.">Views show here once a live post's numbers are recorded on its deal.</Empty>}
             </Card>
           </div>
+          <div className="cx-two">
+            <Card title="Deals by stage">
+              <Bars label="Open deals by stage" rows={groups.map((g) => ({ label: g.label, n: g.n }))} />
+            </Card>
+            <Card title="Coming up">
+              {week.length ? <div className="cx-list">{week.slice(0, 5).map((e, i) => (
+                <Li key={i} href={e.href}><DateBox t={e.t} /><div className="cx-grow"><b>{e.title}</b><small>{e.sub}</small></div></Li>
+              ))}</div> : <Empty title="Nothing dated in the next 7 days.">Go-live dates, draft deadlines, shoots and shortlist deadlines appear here.</Empty>}
+            </Card>
+          </div>
+          <Card title="Latest activity">
+            {feed.length ? <div className="cx-feed">{feed.map((f, i) => (
+              <Li key={i} href={f.href}><FeedIcon kind={f.kind} /><div className="cx-grow"><b>{f.text}</b><small>{f.sub}</small></div></Li>
+            ))}</div> : <Empty title="No deal activity yet.">Drafts, approvals, posts going live and payouts appear here as they happen.</Empty>}
+          </Card>
         </div>
 
         <div className="cx-stack">
@@ -190,33 +205,20 @@ export default async function Page({ searchParams }) {
               </Li>
             ))}</div> : <Empty title="No payouts yet.">Creators paid through Colatch are ranked here by what they've earned.</Empty>}
           </Card>
-          <Card title="Deals by stage">
-            <Bars label="Open deals by stage" rows={groups.map((g) => ({ label: g.label, n: g.n }))} />
-          </Card>
-          <Card title="Coming up">
-            {week.length ? <div className="cx-list">{week.slice(0, 5).map((e, i) => (
-              <Li key={i} href={e.href}><DateBox t={e.t} /><div className="cx-grow"><b>{e.title}</b><small>{e.sub}</small></div></Li>
-            ))}</div> : <Empty title="Nothing dated in the next 7 days.">Go-live dates, draft deadlines, shoots and shortlist deadlines appear here.</Empty>}
-          </Card>
-          <Card title="Latest activity">
-            {feed.length ? <div className="cx-feed">{feed.map((f, i) => (
-              <Li key={i} href={f.href}><FeedIcon kind={f.kind} /><div className="cx-grow"><b>{f.text}</b><small>{f.sub}</small></div></Li>
-            ))}</div> : <Empty title="No deal activity yet.">Drafts, approvals, posts going live and payouts appear here as they happen.</Empty>}
-          </Card>
           <Card title="Team" extra={<a className="cx-link cx-small" href="/team/members">Manage</a>}>
             <div className="cx-list">{team.map((t) => (
               <Li key={t.email}><WhoCell name={t.name || t.email} seed={t.email} sub={t.role} /></Li>
             ))}</div>
             <p className="cx-small" style={{ margin: "12px 0 4px" }}>Brands post a brief: <code>{origin}/brief</code></p>
             <p className="cx-small" style={{ margin: 0 }}>Creators join free: <code>{origin}/join</code></p>
-            {isOwner && <>
-              <p className="cx-small cx-muted" style={{ margin: "14px 0 8px" }}>Demo data: one festive campaign with four creators and three deals, all named DEMO, so you can click through every screen.</p>
+            {isOwner && <details className="cx-more" style={{ marginTop: 12 }}><summary>Demo data</summary>
+              <p className="cx-small cx-muted" style={{ margin: "4px 0 8px" }}>Demo data: one festive campaign with four creators and three deals, all named DEMO, so you can click through every screen.</p>
               <div className="cx-acts">
                 <form action={loadDemo}><button className="cx-btn sm">{k.demo_n ? "Reload demo data" : "Load demo data"}</button></form>
                 {k.demo_n > 0 && <form action={removeDemo}><button className="cx-btn sm">Remove demo data</button></form>}
                 {k.demo_n > 0 && <a className="cx-btn sm" href="/team/campaigns/demo-camp-1">Open demo campaign</a>}
               </div>
-            </>}
+            </details>}
           </Card>
         </div>
       </div>

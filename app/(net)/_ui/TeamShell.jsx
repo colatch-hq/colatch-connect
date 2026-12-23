@@ -18,7 +18,7 @@ async function teamCounts() {
         (SELECT COUNT(*) FROM campaigns WHERE status IN ('pending','open')) campaigns,
         (SELECT COUNT(*) FROM creator_deals WHERE stage NOT IN ('cancelled','dropped') AND pay_status NOT IN ('paid','refunded')) deals,
         (SELECT COUNT(*) FROM bypass_reports WHERE status='open') reports,
-        (SELECT COUNT(DISTINCT COALESCE(NULLIF(LOWER(client_company),''), LOWER(brand))) FROM campaigns) brands`).first(),
+        (SELECT COUNT(*) FROM brand_accounts) brands`).first(),
       env.DB.prepare("SELECT COUNT(*) n FROM disputes WHERE status NOT IN ('resolved','closed','rejected')").first().catch(() => null)]);
     return { brands: r?.brands, creators: r?.creators, campaigns: r?.campaigns, deals: r?.deals, reports: r?.reports, issues: Number(disputes?.n || 0) + Number(r?.reports || 0) };
   } catch {

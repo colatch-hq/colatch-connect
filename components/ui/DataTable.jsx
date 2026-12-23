@@ -17,8 +17,9 @@ import { cx } from "./rich";
  * empty: a node, or { title, body, action } for EmptyState, shown when rows is empty.
  * scroll: for very wide tables (7+ columns): always scroll sideways inside the card. The header is then
  *         not sticky (a sticky header needs the card to not clip). Default: sticky header on desktop.
+ * stack: false keeps a real table on phones too (it scrolls sideways) instead of one card per row.
  */
-export default function DataTable({ columns = [], rows = [], rowHref, rowKey, empty, caption, label, scroll = false, className }) {
+export default function DataTable({ columns = [], rows = [], rowHref, rowKey, empty, caption, label, scroll = false, stack = true, className }) {
   if (!rows.length) {
     const e = empty && typeof empty === "object" && !("$$typeof" in empty) && !Array.isArray(empty) ? <EmptyState {...empty} /> : empty || <EmptyState title="Nothing here yet." />;
     return <div className={cx("ui-table-wrap", "ui-table-wrap--empty", className)}>{e}</div>;
@@ -26,7 +27,7 @@ export default function DataTable({ columns = [], rows = [], rowHref, rowKey, em
   const alignOf = (c) => (c.num ? "right" : c.align || "left");
   return (
     <div className={cx("ui-table-wrap", "scroll-x", scroll && "ui-table-wrap--scroll", className)}>
-      <table className="tbl stack ui-table" aria-label={caption ? undefined : label}>
+      <table className={cx("tbl", stack && "stack", "ui-table")} aria-label={caption ? undefined : label}>
         {caption && <caption className="ui-sr">{caption}</caption>}
         <thead>
           <tr>

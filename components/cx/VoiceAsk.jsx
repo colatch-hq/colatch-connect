@@ -7,6 +7,7 @@
 // (lib/net/aisearch.ts splitAsk), so voice and typing go through exactly the same search.
 //
 // <VoiceAsk action="/team/creators" name="ask" placeholder="…" defaultValue="" submitOnVoice />
+// Children (the submit button) sit at the right end of the bar in dictate mode.
 // mode="dictate" fills a textarea instead (used for the Discovery brief) and never submits on its own.
 import { useEffect, useRef, useState } from "react";
 
@@ -19,7 +20,7 @@ function getRecognizer() {
 
 export default function VoiceAsk({
   action, name = "ask", placeholder = "", defaultValue = "", submitOnVoice = false, mode = "search",
-  label = "Search", button = "Search", rows = 3, maxLength = 300, hidden = null,
+  label = "Search", button = "Search", rows = 3, maxLength = 300, hidden = null, children = null,
 }) {
   const [supported, setSupported] = useState(false);
   const [listening, setListening] = useState(false);
@@ -77,7 +78,7 @@ export default function VoiceAsk({
         setNote(`Searching: “${said.slice(0, 80)}”`);
         // Let React write the value into the input before submitting.
         setTimeout(() => formRef.current?.requestSubmit(), 50);
-      } else setNote(mode === "search" ? "Check the words, fix anything, then tap Search." : "Done. Check the text, then send.");
+      } else setNote(mode === "search" ? "Check the words, fix anything, then tap Search." : "Check the words, fix anything, then tap Find creators.");
     };
     recRef.current = rec;
     try { rec.start(); } catch { setNote("Voice didn't start. Try again."); }
@@ -106,11 +107,11 @@ export default function VoiceAsk({
 
   if (mode === "dictate") {
     return (
-      <div className="cx-dictate">
+      <><div className="cx-dictate">
         <textarea name={name} rows={rows} maxLength={maxLength} required placeholder={placeholder} aria-label={label}
           value={value} onChange={(e) => setValue(e.target.value)} />
-        <div className="cx-dictate-bar">{mic}{note && <small className="cx-voice-note" aria-live="polite">{note}</small>}</div>
-      </div>
+        <div className="cx-dictate-bar">{mic}{children && <span className="cx-go">{children}</span>}</div>
+      </div>{note && <small className="cx-voice-note cx-dictate-n" aria-live="polite">{note}</small>}</>
     );
   }
 

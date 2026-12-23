@@ -15,8 +15,11 @@ import { AudienceBars, PlatformList } from "../../../_ui/CreatorProfileFields";
 import { inrShort } from "@/lib/net/dashboard";
 import { growth } from "@/lib/net/metrics";
 import { campaignRecord } from "@/lib/net/network";
-import { Crumbs, DataTable, Grid, Section, Card, AsideCard, Pill, Avatar } from "@/components/ui";
-import { profileUrl } from "@/lib/net/discovery";
+import { DataTable, Grid, Section, Card, AsideCard, Pill, Avatar } from "@/components/ui";
+import { ContactBar } from "@/components/cx/Contact";
+import { phoneDigits, emailOf } from "@/lib/net/contact";
+
+const SOURCE = { csv: "from a sheet", manual: "by hand", discovery: "from Discover creators", instagram: "from Instagram", campaign: "from a mass campaign", signup: "when they signed up" };
 
 export const metadata = { title: "Creator", robots: { index: false, follow: false } };
 
@@ -38,6 +41,20 @@ async function act(fd) {
         int(fd.get("rate_reel")), int(fd.get("rate_story")), int(fd.get("rate_post")), String(fd.get("status") || "new"), str(fd.get("tags")),
         str(fd.get("notes")), str(fd.get("portfolio_links")), tierFor(followers), id).run();
       msg = "Profile saved.";
+    } else if (action === "contact") {
+      // Quick add from the top of the profile: only the phone and email change, and only the ones filled in.
+      const phone = str(fd.get("phone")), email = str(fd.get("email"));
+      if (!phone && !email) throw new Error("Type a phone number or an email first.");
+      if (phone && !phoneDigits(phone)) throw new Error("That phone number doesn't look right. Use 10 digits, or + and the country code.");
+      if (email && !emailOf(email)) throw new Error("That email doesn't look right.");
+      await env.DB.prepare("UPDATE creators SET phone = COALESCE(?, phone), email = COALESCE(?, email), updated_at = datetime('now') WHERE id = ?").bind(phone, email, id).run();
+      await audit({ kind: "team", id: me.id }, "creator.contact_saved", "creator", id, { phone: Boolean(phone), email: Boolean(email) });
+      msg = "Contact details saved.";
+    } else if (action === "contacted") {
+      // The team records that they reached out. Statuses further along are never moved back.
+      await env.DB.prepare("UPDATE creators SET status = 'contacted', updated_at = datetime('now') WHERE id = ? AND COALESCE(status, 'new') IN ('new', 'shortlisted')").bind(id).run();
+      await audit({ kind: "team", id: me.id }, "creator.contacted", "creator", id, { by: me.name || me.email });
+      msg = "Marked as contacted today.";
     } else if (action === "refresh") {
       const row = await env.DB.prepare("SELECT handle FROM creators WHERE id=?").bind(id).first();
       if (row) { await upsertFromInstagram(env, await lookupProfile(env, row.handle)); await env.DB.prepare("UPDATE creators SET verified=1 WHERE id=?").bind(id).run(); }
@@ -111,9 +128,7 @@ export default async function Page({ params, searchParams }) {
   const extraNiches = niches.filter((n) => !NICHES.some((x) => x.toLowerCase() === String(n).trim().toLowerCase()));
   // The status select always contains the creator's current value, so saving never silently changes it.
   const statuses = c.status && !CREATOR_STATUSES.includes(c.status) ? [c.status, ...CREATOR_STATUSES] : CREATOR_STATUSES;
-  const wa = c.phone ? `https://wa.me/${String(c.phone).replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}` : "";
   const ig = metaReady(env);
-  const esc = (s) => String(s).replace(/</g, "&lt;");
   const hidden = (a) => <><input type="hidden" name="id" value={id} /><input type="hidden" name="action" value={a} /></>;
   const aud = formatAudience(c.audience);
   const ins = typeof c.insights === "string" ? JSON.parse(c.insights) : c.insights;
@@ -126,6 +141,27 @@ export default async function Page({ params, searchParams }) {
   let similarErr = "";
   try { similar = await findSimilar(env, c, { limit: 8 }); } catch (e) { console.error("[team/creator] similar", e); similarErr = "Similar creators could not be loaded right now."; }
 
+  const contacted = await env.DB.prepare("SELECT at, detail FROM audit_log WHERE entity = 'creator' AND entity_id = ? AND action = 'creator.contacted' ORDER BY id DESC LIMIT 1").bind(id).first().catch(() => null);
+  const contactedBy = contacted ? (typeof contacted.detail === "string" ? JSON.parse(contacted.detail) : contacted.detail)?.by : null;
+  const views = mt?.median_views || (c.avg_views > 0 ? Math.round(c.avg_views) : null);
+  const editing = searchParams?.edit === "1", adding = searchParams?.contact === "1", dealing = searchParams?.deal === "1";
+  const url = `/team/creators/${id}`;
+  const fromIg = Boolean(c.last_synced_at);
+  const src = fromIg ? `Instagram, ${day(c.last_synced_at)}` : "from a sheet, not checked";
+  // A missing number always says so in words, and says what would fill it.
+  const N = (v, note, missing, f = (x) => compact(Math.round(Number(x)))) => (v != null && v !== "" && v !== false ? { v: f(v), note } : { note: missing });
+  const heads = [
+    ["Followers", N(c.followers, `${c.tier || tierFor(c.followers)} · ${src}`, "Not in the sheet")],
+    [mt?.median_views ? "Typical reel views" : "Average views", N(views, mt?.median_views ? `middle of last ${mt.posts} posts` : src, ig ? "Refresh from Instagram" : "Needs Instagram connected")],
+    ["Engagement", N(c.engagement_rate, b.label, ig ? "Refresh from Instagram" : "Needs Instagram connected", (x) => `${x}%`)],
+    ["Reel rate", N(c.rate_reel, "what they charge", "Ask, then save it in Edit", inrShort)],
+    ["Cost per view", N(c.rate_reel && views ? c.rate_reel / views : null, "reel rate ÷ views", "Needs a rate and views", (x) => `₹${x.toFixed(2)}`)],
+    ["Quality score", N(c.quality_score, review ? `reviewed ${day(review.created_at)}` : "out of 100", "Not reviewed yet", (x) => `${x}/100`)],
+  ];
+  const soc = (rows) => { const known = rows.filter(([, v]) => v || v === 0), gone = rows.filter(([, v]) => !(v || v === 0)).map(([l]) => l.toLowerCase()); return <>
+    {known.length > 0 && <dl className="cx-soc">{known.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl>}
+    {gone.length > 0 && <p className="hint" style={{ margin: known.length ? "14px 0 0" : 0 }}>Not known yet: {gone.join(", ")}.</p>}</>; };
+  const big = (v) => (v != null ? compact(Math.round(Number(v))) : null);
   const display = c.name || "@" + c.handle;
   const nicheText = niches.slice(0, 2).join(" · ");
   const liveDeals = deals.filter((d) => !["cancelled", "dropped"].includes(d.stage));
@@ -144,43 +180,107 @@ export default async function Page({ params, searchParams }) {
 
   return (
     <TeamShell active="finder" tabs={false} email={me.email} role={me.role}>
-      <header className="ui-head ui-head--hero tr-hero">
-        <div className="tr-hero__in">
-          <div className="tr-hero__top">
-            <Crumbs crumbs={[{ label: "Influencer finder", href: "/team/creators" }, { label: display }]} />
-            <div className="tr-hero__actions">
-              <a className="btn sm" href={profileUrl(c.handle)} target="_blank" rel="noopener">{String(c.handle).startsWith("yt:") ? "YouTube" : "Instagram"} ↗</a>
-              {wa && <a className="btn sm" href={wa} target="_blank" rel="noopener">WhatsApp ↗</a>}
-              {ig && <form action={act}>{hidden("review")}<button className="btn-foil">AI review</button></form>}
+      {flash && <div className={`note ${tone}`} role={tone === "bad" ? "alert" : "status"} style={{ marginBottom: 14 }}>{flash}</div>}
+      <header className="cx-prof">
+        <a className="cx-prof__back" href="/team/creators">← All creators</a>
+        <div className="cx-prof__top">
+          <Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={88} />
+          <div style={{ minWidth: 0 }}>
+            <h1 className="cx-prof__n">{display}{c.verified ? " ✓" : ""}</h1>
+            <p className="cx-prof__s">{[`@${c.handle}`, nicheText || skills.slice(0, 2).join(" · "), [c.city, c.state].filter(Boolean).join(", "), c.language, c.gender].filter(Boolean).join(" · ")}</p>
+            <div className="cx-prof__p">
+              <Pill tone={c.status === "blacklisted" ? "off" : "gold"}>{creatorStatusLabel(c.status)}</Pill>
+              {c.verified ? <Pill tone="done">Numbers checked with Instagram</Pill> : <Pill tone="quiet">Numbers not checked</Pill>}
+              {c.network_at && <Pill tone="done">In the Colatch network</Pill>}
+              {hasAccount && <Pill tone="done">Has a Colatch login</Pill>}
+              {claims.length > 0 && <Pill tone="wait">Someone claims this profile</Pill>}
             </div>
           </div>
-          <div className="tr-hero__main">
-            <Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={132} className="tr-hero__ava" />
-            <div className="tr-hero__text">
-              <p className="ui-eyebrow">{[c.tier || tierFor(c.followers), nicheText, c.city].filter(Boolean).join(" · ") || "Creator profile"}</p>
-              <h1 className="ui-title tr-hero__name">{display}{c.verified ? <b> ✓</b> : null}</h1>
-              <p className="tr-hero__sub">@{c.handle}{c.language ? ` · ${c.language}` : ""} · added {day(c.created_at) || "—"} from {c.source || "—"}</p>
-              <div className="ui-pills tr-hero__pills">
-                <Pill onDark tone={c.status === "blacklisted" ? "off" : "gold"}>{creatorStatusLabel(c.status)}</Pill>
-                {ownerOk ? <Pill onDark tone="done">Owner verified</Pill> : <Pill onDark tone="wait">Owner not verified</Pill>}
-                {hasAccount ? <Pill onDark tone="done">Portal login</Pill> : <Pill onDark tone="quiet">No portal login yet</Pill>}
-                {claims.length > 0 && <Pill onDark tone="mine">Pending claim</Pill>}
-              </div>
-            </div>
-          </div>
-          <dl className="tr-hero__stats" aria-label="Creator numbers">
-            <div><dt>Followers</dt><dd>{compact(c.followers)}</dd><p>{c.tier || "—"} · @{c.handle}</p></div>
-            <div><dt>Engagement</dt><dd>{c.engagement_rate != null ? `${c.engagement_rate}%` : "—"}</dd><p>{b.label}</p></div>
-            <div><dt>Quality score</dt><dd>{c.quality_score ?? "—"}{c.quality_score != null && <small>/100</small>}</dd><p>{review ? `${review.engine === "ai" ? "AI" : "Rules"} review · ${day(review.created_at)}` : "Not reviewed yet"}</p></div>
-            <div><dt>Reel rate</dt><dd className="tr-gold">{c.rate_reel ? inrShort(c.rate_reel) : "—"}</dd><p>{c.avg_views && c.rate_reel ? `CPV ₹${(c.rate_reel / c.avg_views).toFixed(2)} per view` : "Add rate + avg views for CPV"}</p></div>
-          </dl>
+          {canEdit && <div className="cx-prof__a">
+            <a className="btn" href={`${url}?edit=1#edit`}>Edit</a>
+            <a className="btn plum" href={`${url}?deal=1#deals`}>Add a deal</a>
+          </div>}
         </div>
+        <div className="cx-prof__c" id="contact">
+          <ContactBar c={c} addHref={canEdit ? `${url}?contact=1#contact` : ""} />
+          {canEdit && <form action={act}>{hidden("contacted")}<button className="cx-ctb">Mark as contacted</button></form>}
+          <small>{contacted ? `Last contacted ${day(contacted.at)}${contactedBy ? ` by ${contactedBy}` : ""}` : "Not contacted yet"}</small>
+        </div>
+        {canEdit && adding && <form action={act} className="form-grid" style={{ marginTop: 16 }}>{hidden("contact")}
+          <div className="fld"><label htmlFor="q-phone">Phone / WhatsApp</label><input id="q-phone" name="phone" type="tel" inputMode="tel" defaultValue={c.phone ?? ""} placeholder="98765 43210" /></div>
+          <div className="fld"><label htmlFor="q-email">Email</label><input id="q-email" name="email" type="email" defaultValue={c.email ?? ""} placeholder="name@example.com" /></div>
+          <div className="row" style={{ gap: 8 }}><button className="btn plum">Save contact</button><a className="btn" href={url}>Cancel</a></div>
+        </form>}
       </header>
 
-      {flash && <div className={`note ${tone}`} style={{ marginBottom: 18 }}>{flash}</div>}
+      <dl className="cx-nums" aria-label="Creator numbers">{heads.map(([l, x]) => <div key={l}><dt>{l}</dt><dd className={x.v ? undefined : "no"}>{x.v || "Not known yet"}</dd><p>{x.note}</p></div>)}</dl>
 
       <Grid aside={<>
-        <AsideCard eyebrow="Pipeline" title="Add to CRM">
+        <AsideCard title="Rates">
+          {soc([["Reel", c.rate_reel && inrShort(c.rate_reel)], ["Story", c.rate_story && inrShort(c.rate_story)], ["Post", c.rate_post && inrShort(c.rate_post)]])}
+        </AsideCard>
+
+        {(c.notes || c.tags) && <AsideCard title="Team notes">
+          {c.notes && <p className="small" style={{ whiteSpace: "pre-line", margin: 0 }}>{c.notes}</p>}
+          {c.tags && <p className="tr-why" style={{ margin: c.notes ? "10px 0 0" : 0 }}>{list(c.tags).map((x) => <span key={x} className="tag">{x}</span>)}</p>}
+        </AsideCard>}
+
+        <AsideCard id="audience" eyebrow={aud ? (c.audience_source === "team_checked" ? "Checked against screenshot" : "Self-reported") : undefined} title="Audience">
+          {aud ? <>
+            <p className="aud-src">{audienceSourceLabel(c)}</p>
+            <p className="small"><b>{audienceSummary(c)}</b></p>
+            <AudienceBars aud={aud} />
+            {canEdit && <form action={act} className="row">
+              {hidden(c.audience_source === "team_checked" ? "audience_uncheck" : "audience_check")}
+              <button className="btn plum sm">{c.audience_source === "team_checked" ? "Undo check" : "Checked against screenshot"}</button>
+              {c.audience_source !== "team_checked" && <span className="hint">Ask the creator for an Insights screenshot, compare, then mark it.</span>}
+            </form>}
+          </> : <p className="hint">No audience split yet. The creator adds it from Instagram Insights on their profile page (Your audience).</p>}
+        </AsideCard>
+
+        <AsideCard title="Other platforms">
+          {platforms.length ? <PlatformList platforms={platforms} links /> : <p className="hint">Only Instagram so far.</p>}
+        </AsideCard>
+
+        {canEdit && <AsideCard eyebrow="Team only" title="Shipping address" foot={<span className="hint">Never share this with brands. Ship products from Colatch or give the courier only.</span>}>
+          {address ? <address className="ship-addr">
+            {address.name}<br />{address.line1}{address.line2 ? <><br />{address.line2}</> : null}<br />{address.city}{address.state ? `, ${address.state}` : ""} {address.pincode}{address.phone ? <><br />Phone {address.phone}</> : null}
+          </address> : <p className="hint">Not added. The creator adds it in their account settings for gifting and product seeding.</p>}
+        </AsideCard>}
+      </>}>
+        <Section id="social" title="All numbers" sub={c.last_synced_at ? `From Instagram, updated ${day(c.last_synced_at)}` : c.followers != null || c.avg_views ? "Typed in or from a sheet. Not checked with Instagram yet." : "No numbers yet."}
+          actions={ig && canEdit ? <span className="row" style={{ gap: 8 }}><form action={act}>{hidden("refresh")}<button className="btn sm">Refresh from Instagram</button></form><form action={act}>{hidden("review")}<button className="btn sm">AI review</button></form></span> : null}>
+          <Card>
+            {soc([["Average reel views", c.avg_views > 0 ? big(c.avg_views) : null], ["Average likes", big(c.avg_likes)], ["Average comments", big(c.avg_comments)], ["Posts", big(c.media_count)]])}
+            {!mt && <p className="hint" style={{ margin: "10px 0 0" }}>{ig ? "Press Refresh from Instagram to fill in views, likes, comments, how often they post, best posts and past ads." : "Views, likes, comments, how often they post, best posts and past ads fill in from Instagram once it's connected."}</p>}
+            {mt && <><h3 className="cx-soch">Last {mt.posts} posts{mt.from ? `, ${day(mt.from)} to ${day(mt.to)}` : ""}</h3>{soc([["Typical reel views", mt.median_views != null && compact(mt.median_views)], ["Best reel", mt.best_views != null && compact(mt.best_views)], ["Typical engagement", mt.median_er != null && `${mt.median_er}%`], ["Posts a week", mt.per_week != null && mt.per_week], ["Reels", mt.reel_share != null && `${mt.reel_share}%`],
+                ["Marked as ads", mt.ads != null && mt.ads], [grow ? `Followers, ${grow.days} days` : "Follower growth", grow && `${grow.change >= 0 ? "+" : ""}${grow.pct}%`]])}
+              <p className="hint" style={{ margin: "12px 0 0" }}>Typical means the middle post, so one viral reel doesn't change it. {grow ? "" : "Growth shows once we have two readings at least two weeks apart."}</p>
+              {mt.notes.length > 0 && <><h3 className="cx-soch">Worth checking</h3><ul className="cx-notes">{mt.notes.map((x) => <li key={x.k}>{x.text}</li>)}</ul><p className="hint" style={{ margin: "8px 0 0" }}>These are unusual patterns in public numbers, not proof of anything wrong.</p></>}
+              {mt.past.length > 0 && <><h3 className="cx-soch">Accounts tagged in posts marked as ads</h3><p className="tr-why" style={{ margin: 0 }}>{mt.past.map((x) => (x.url ? <a key={x.brand} className="tag" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.brand}</a> : <span key={x.brand} className="tag">{x.brand}</span>))}</p></>}
+              {mt.top.length > 0 && <><h3 className="cx-soch">Best recent posts</h3><p className="tr-why" style={{ margin: 0 }}>{mt.top.map((x) => <a key={x.url} className="tag" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.views != null ? `${compact(x.views)} views` : `${compact(x.likes)} likes`} ↗</a>)}</p></>}</>}
+            {ins ? <><h3 className="cx-soch">Shared by the creator, last {ins.days} days</h3><dl className="cx-soc">
+              {[["Profile visits", ins.profile_views], ["People reached", ins.reach], ["Total views", ins.views], ["People who engaged", ins.accounts_engaged]].filter(([, v]) => v != null).map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{compact(v)}</dd></div>)}</dl></>
+              : <p className="hint" style={{ margin: "14px 0 0" }}>Profile visits and reach are private on Instagram. They appear here once the creator connects their Instagram from their Colatch profile.</p>}
+          </Card>
+        </Section>
+
+        <Section id="about" title="About" sub={`Added ${day(c.created_at) || ""}${SOURCE[c.source] ? ` ${SOURCE[c.source]}` : ""}. ${hasAccount ? `Logs in as ${hasAccount.email}.` : "No Colatch login yet."}`}>
+          <Card>
+            <div className="stack">
+              {claims.length > 0 && <div className="note warn"><b>Pending claim:</b> {claims.map((x) => x.email).join(", ")} joined with this handle. Check it's really them (bio code, DM from the account) before verifying: until then they can't see deals or payouts. <form action={act} style={{ display: "inline" }}>{hidden("owner")}<button className="btn sm">Verify claim</button></form></div>}
+              {ownerOk ? <p className="small" style={{ margin: 0 }}><b>Owner verified ✓</b> The creator's account can see their deals and payouts.</p>
+                : vcode ? <div className="small" style={{ margin: 0 }}>Bio code <code className="k">{vcode}</code> <form action={act} style={{ display: "inline" }}>{hidden("owner")}<button className="btn sm">Mark verified</button></form></div>
+                : <p className="hint" style={{ margin: 0 }}>Ownership not verified yet.</p>}
+              {review?.summary && <p className="small" style={{ margin: 0 }}><b>Latest review:</b> {review.summary}</p>}
+              {c.bio ? <p className="muted" style={{ whiteSpace: "pre-line", margin: 0 }}>{c.bio}</p> : <p className="hint" style={{ margin: 0 }}>No bio yet.{ig ? " Refresh from Instagram to pull it." : ""}</p>}
+            </div>
+          </Card>
+        </Section>
+
+        <Section id="deals" title="Deals" sub={deals.length ? `${deals.length} in all · ${inrShort(dealFees)} in fees on ${liveDeals.length} active or done` : null}>
+          {deals.length ? <DataTable caption="Deals" columns={dealCols} rows={deals} rowHref={(d) => `/team/deals/${d.id}`} /> : <p className="cx-quiet">No deals with this creator yet.</p>}
+          {canEdit && <details className="cx-fold" style={{ marginTop: 10 }} open={dealing}><summary>Add a deal</summary><div className="cx-fold__b">
           <form action={act}>
             {hidden("deal")}
             <div className="form-grid tr-asideform">
@@ -194,66 +294,7 @@ export default async function Page({ params, searchParams }) {
             </div>
             <button className="btn plum" style={{ marginTop: 14 }}>Add deal</button>
           </form>
-        </AsideCard>
-
-        <AsideCard id="audience" eyebrow={aud ? (c.audience_source === "team_checked" ? "Checked against screenshot" : "Self-reported") : "Audience"} title="Audience">
-          {aud ? <>
-            <p className="aud-src">{audienceSourceLabel(c)}</p>
-            <p className="small"><b>{audienceSummary(c)}</b></p>
-            <AudienceBars aud={aud} />
-            {canEdit && <form action={act} className="row">
-              {hidden(c.audience_source === "team_checked" ? "audience_uncheck" : "audience_check")}
-              <button className="btn plum sm">{c.audience_source === "team_checked" ? "Undo check" : "Checked against screenshot"}</button>
-              {c.audience_source !== "team_checked" && <span className="hint">Ask the creator for an Insights screenshot, compare, then mark it.</span>}
-            </form>}
-          </> : <p className="hint">No audience split yet. The creator adds it from Instagram Insights on their profile page (Your audience).</p>}
-        </AsideCard>
-
-        <AsideCard eyebrow="Reach" title="Other platforms">
-          {platforms.length ? <PlatformList platforms={platforms} links /> : <p className="hint">Only Instagram so far.</p>}
-        </AsideCard>
-
-        {canEdit && <AsideCard eyebrow="Team only" title="Shipping address" foot={<span className="hint">Never share this with brands. Ship products from Colatch or give the courier only.</span>}>
-          {address ? <address className="ship-addr">
-            {address.name}<br />{address.line1}{address.line2 ? <><br />{address.line2}</> : null}<br />{address.city}{address.state ? `, ${address.state}` : ""} {address.pincode}{address.phone ? <><br />Phone {address.phone}</> : null}
-          </address> : <p className="hint">Not added. The creator adds it in their account settings for gifting and product seeding.</p>}
-        </AsideCard>}
-      </>}>
-        <Section id="about" title="About" sub={`Source: ${c.source || "—"}${c.last_synced_at ? ` · Instagram numbers from ${day(c.last_synced_at)}` : ""} · ${hasAccount ? `Creator has a portal login (${hasAccount.email})` : "No portal login yet"}`}
-          actions={ig ? <form action={act}>{hidden("refresh")}<button className="btn sm">Refresh from Instagram</button></form> : null}>
-          <Card>
-            <div className="stack">
-              {claims.length > 0 && <div className="note warn"><b>Pending claim:</b> {claims.map((x) => x.email).join(", ")} joined with this handle. Check it's really them (bio code, DM from the account) before verifying: until then they can't see deals or payouts. <form action={act} style={{ display: "inline" }}>{hidden("owner")}<button className="btn sm">Verify claim</button></form></div>}
-              {ownerOk ? <p className="small" style={{ margin: 0 }}><b>Owner verified ✓</b> The creator's account can see their deals and payouts.</p>
-                : vcode ? <div className="small" style={{ margin: 0 }}>Bio code <code className="k">{vcode}</code> <form action={act} style={{ display: "inline" }}>{hidden("owner")}<button className="btn sm">Mark verified</button></form></div>
-                : <p className="hint" style={{ margin: 0 }}>Ownership not verified yet.</p>}
-              {review?.summary && <p className="small" style={{ margin: 0 }}><b>Latest review:</b> {review.summary}</p>}
-              {c.bio ? <p className="muted" style={{ whiteSpace: "pre-line", margin: 0 }}>{c.bio}</p> : <p className="hint" style={{ margin: 0 }}>No bio yet.{ig ? " Refresh from Instagram to pull it." : ""}</p>}
-            </div>
-          </Card>
-        </Section>
-
-        <Section id="social" title="Social numbers" sub={c.last_synced_at ? `From Instagram, updated ${day(c.last_synced_at)}` : c.followers != null || c.avg_views ? "Typed in or from a sheet. Not checked with Instagram yet." : "No numbers yet."}>
-          <Card>
-            <dl className="cx-soc">
-              {[["Followers", c.followers], ["Average reel views", c.avg_views], ["Average likes", c.avg_likes], ["Average comments", c.avg_comments], ["Posts", c.media_count]].map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v != null ? compact(Math.round(Number(v))) : "—"}</dd></div>)}
-            </dl>
-            {mt && <><h3 className="cx-soch">Last {mt.posts} posts{mt.from ? `, ${day(mt.from)} to ${day(mt.to)}` : ""}</h3><dl className="cx-soc">
-              {[["Typical reel views", mt.median_views != null && compact(mt.median_views)], ["Best reel", mt.best_views != null && compact(mt.best_views)], ["Typical engagement", mt.median_er != null && `${mt.median_er}%`], ["Posts a week", mt.per_week != null && mt.per_week], ["Reels", mt.reel_share != null && `${mt.reel_share}%`],
-                ["Marked as ads", mt.ads != null && mt.ads], ["Cost per view", c.rate_reel && mt.median_views > 0 && `₹${(c.rate_reel / mt.median_views).toFixed(2)}`], [grow ? `Followers, ${grow.days} days` : "Follower growth", grow && `${grow.change >= 0 ? "+" : ""}${grow.pct}%`]].map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v || v === 0 ? v : "—"}</dd></div>)}</dl>
-              <p className="hint" style={{ margin: "12px 0 0" }}>Typical means the middle post, so one viral reel doesn't change it. {grow ? "" : "Growth shows once we have two readings at least two weeks apart."}</p>
-              {mt.notes.length > 0 && <><h3 className="cx-soch">Worth checking</h3><ul className="cx-notes">{mt.notes.map((x) => <li key={x.k}>{x.text}</li>)}</ul><p className="hint" style={{ margin: "8px 0 0" }}>These are unusual patterns in public numbers, not proof of anything wrong.</p></>}
-              {mt.past.length > 0 && <><h3 className="cx-soch">Accounts tagged in posts marked as ads</h3><p className="tr-why" style={{ margin: 0 }}>{mt.past.map((x) => (x.url ? <a key={x.brand} className="tag" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.brand}</a> : <span key={x.brand} className="tag">{x.brand}</span>))}</p></>}
-              {mt.top.length > 0 && <><h3 className="cx-soch">Best recent posts</h3><p className="tr-why" style={{ margin: 0 }}>{mt.top.map((x) => <a key={x.url} className="tag" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.views != null ? `${compact(x.views)} views` : `${compact(x.likes)} likes`} ↗</a>)}</p></>}</>}
-            {ins ? <><h3 className="cx-soch">Shared by the creator, last {ins.days} days</h3><dl className="cx-soc">
-              {[["Profile visits", ins.profile_views], ["People reached", ins.reach], ["Total views", ins.views], ["People who engaged", ins.accounts_engaged]].filter(([, v]) => v != null).map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{compact(v)}</dd></div>)}</dl></>
-              : <p className="hint" style={{ margin: "14px 0 0" }}>Profile visits and reach are private on Instagram. They appear here once the creator connects their Instagram from their Colatch profile.</p>}
-          </Card>
-        </Section>
-
-        <Section id="deals" title="Deals" sub={deals.length ? `${deals.length} in all · ${inrShort(dealFees)} in fees on ${liveDeals.length} active or done` : null}>
-          <DataTable caption="Deals" columns={dealCols} rows={deals} rowHref={(d) => `/team/deals/${d.id}`}
-            empty={{ title: "No deals yet.", body: canEdit ? "Add one with Add to CRM, or create it from a campaign shortlist." : "Deals with this creator show here." }} />
+          </div></details>}
         </Section>
 
         {record.length > 0 && <Section id="record" title="Campaign record" sub={`${record.filter((r) => r.completed_at).length} of ${record.length} completed${c.network_at ? " · in the Colatch creator network" : ""}`}>
@@ -263,12 +304,9 @@ export default async function Page({ params, searchParams }) {
             { key: "when", label: "Joined", render: (r) => day(r.created_at) }]} />
         </Section>}
 
-        <Section id="applications" title="Applications">
-          <DataTable caption="Applications" columns={appCols} rows={apps} rowHref={(a) => `/team/campaigns/${a.cid}`}
-            empty={{ title: "Hasn't applied to any opportunity.", body: "Invite them from a campaign's matching creators list." }} />
-        </Section>
+        {apps.length > 0 && <Section id="applications" title="Applications"><DataTable caption="Applications" columns={appCols} rows={apps} rowHref={(a) => `/team/campaigns/${a.cid}`} /></Section>}
 
-        <Section id="profile" title="Profile" sub="What the team knows about this creator. Saved together with one button.">
+        {canEdit && <details className="cx-fold" id="edit" open={editing}><summary>Edit profile, rates and notes</summary><div className="cx-fold__b">
           <form action={act} className="tr-sections">
             {hidden("save")}
             <Card>
@@ -312,7 +350,7 @@ export default async function Page({ params, searchParams }) {
               <button className="btn plum" style={{ marginTop: 16 }}>Save profile</button>
             </Card>
           </form>
-        </Section>
+        </div></details>}
       </Grid>
 
       <Section id="similar" title="Similar creators" sub="Shared talent and niche, size, city, languages, engagement and audience."

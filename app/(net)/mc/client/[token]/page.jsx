@@ -70,7 +70,7 @@ export default async function Page({ params, searchParams }) {
           { key: "category", label: "Topic" },
           { key: "city", label: "City", render: (m) => [m.city, m.state].filter(Boolean).join(", ") },
           { key: "language", label: "Language" },
-          ...(show !== "client" ? [{ key: "stage", label: "Status", render: (m) => <StagePill stage={m.stage} /> }] : []),
+          ...(show !== "client" ? [{ key: "stage", label: "Status", render: (m) => <StagePill stage={m.stage} k={m} /> }] : []),
           ...(show === "rejected" ? [{ key: "reject_reason", label: "Reason" }] : []),
         ]} />
         <Pager p={p} noun={["creator", "creators"]} hrefFor={(n) => pageHref(searchParams, n, { path: `/mc/client/${params.token}` })} />

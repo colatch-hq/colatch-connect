@@ -50,9 +50,9 @@ async function approve(fd) {
   "use server";
   const me = await requireTeam("shortlist", BACK);
   const id = String(fd.get("id") ?? "");
-  let extra = "";
+  let extra = "", cid = "";
   try {
-    const cid = await approveCandidate(id, me.id, { name: fd.get("name"), city: fd.get("city"), niche: fd.get("niche"), language: fd.get("language") });
+    cid = await approveCandidate(id, me.id, { name: fd.get("name"), city: fd.get("city"), niche: fd.get("niche"), language: fd.get("language") });
     await audit({ kind: "team", id: me.id }, "discovery.approve", "creator", cid, { candidate: id });
     const campaign = String(fd.get("campaign") ?? "");
     if (campaign) {
@@ -60,7 +60,7 @@ async function approve(fd) {
       extra = r?.err ? ` Not added to the shortlist: ${r.err}` : ` ${shortlistMessage(r)}`;
     }
   } catch (e) { redirect(flashUrl(backFor(fd), "err", e?.message || "Could not add.")); }
-  redirect(flashUrl(backFor(fd), "ok", `Added to Creators as Public data · not verified.${extra}`));
+  redirect(`${flashUrl(backFor(fd), "ok", `Added to your Creators list, marked not verified. Nobody was messaged.${extra}`)}&added=${encodeURIComponent(cid)}`);
 }
 
 async function reject(fd) {
@@ -69,7 +69,7 @@ async function reject(fd) {
   const id = String(fd.get("id") ?? "");
   await rejectCandidate(id, me.id);
   await audit({ kind: "team", id: me.id }, "discovery.reject", "candidate", id, {});
-  redirect(flashUrl(backFor(fd), "ok", "Rejected. The agent won't suggest this handle again."));
+  redirect(flashUrl(backFor(fd), "ok", "Removed from the list. This person won't be suggested again."));
 }
 
 async function handleRemoval(fd) {
@@ -114,7 +114,7 @@ async function bulkApprove(fd) {
     try { const cid = await approveCandidate(id, me.id); ok++; await audit({ kind: "team", id: me.id }, "discovery.approve", "creator", cid, { candidate: id, bulk: true }); }
     catch (e) { errs.push(e?.message || "error"); }
   }
-  redirect(flashUrl(backFor(fd), ok ? "ok" : "err", `${ok} added to Creators as Public data · not verified.${errs.length ? ` ${errs.length} not added (${[...new Set(errs)].slice(0, 2).join("; ")}).` : ""}`));
+  redirect(flashUrl(backFor(fd), ok ? "ok" : "err", `${ok} added to your Creators list, marked not verified. Nobody was messaged.${errs.length ? ` ${errs.length} not added (${[...new Set(errs)].slice(0, 2).join("; ")}).` : ""}`));
 }
 
 async function importAction(fd) {
@@ -150,8 +150,8 @@ async function toggle(fd) {
 const when = (t) => (t ? new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 const parse = (v) => (typeof v === "string" ? (() => { try { return JSON.parse(v); } catch { return null; } })() : v);
 const CONFIRM = {
-  confirmed: ["done", "Confirmed by API"],
-  not_found: ["out", "Not found by API"],
+  confirmed: ["done", "Account checked"],
+  not_found: ["out", "Account not found"],
   not_checked: ["soft", "Not checked"],
   error: ["gold", "Check failed"],
 };
@@ -177,52 +177,58 @@ export default async function Page({ searchParams }) {
   const ig = metaReady(env), yt = youtubeReady();
   const campId = typeof searchParams?.campaign === "string" ? searchParams.campaign.slice(0, 80) : "";
   const camp = campId ? await env.DB.prepare("SELECT id, title, brand, status FROM campaigns WHERE id = ?").bind(campId).first().catch(() => null) : null;
+  // The person just added, so the message can link to them.
+  const added = searchParams?.ok && typeof searchParams?.added === "string" ? await env.DB.prepare("SELECT id, name, handle FROM creators WHERE id = ?").bind(searchParams.added.slice(0, 80)).first().catch(() => null) : null;
   const campHidden = camp ? <input type="hidden" name="campaign" value={camp.id} /> : null;
   return (
     <TeamShell active="discovery" email={me.email} role={me.role}>
       <PageHead eyebrow="Marketplace · Discover creators" title="Find <b>new creators</b> online."
-        sub="Describe who you need. The agent searches the public web, checks each handle through Instagram's and YouTube's official APIs, and puts them here for you to approve. Nothing is added to Creators until a person clicks Approve." />
-      <Flash sp={searchParams} />
-      {camp && <div className="note good">For campaign <a className="link" href={`/team/campaigns/${camp.id}`}><b>{camp.title}</b>{camp.brand ? ` · ${camp.brand}` : ""}</a>: creators you approve here also go straight onto its client shortlist.</div>}
+        sub="Describe who you need. The agent searches the public web, checks each handle through Instagram's and YouTube's official APIs, and lists them below. You choose who goes into your Creators list." />
+      {added ? <div className="note good" role="status">{searchParams.ok} <a className="link" href={`/team/creators/${added.id}`}><b>Open {added.name || `@${added.handle}`} →</b></a></div> : <Flash sp={searchParams} />}
+      {camp && <div className="note good">For campaign <a className="link" href={`/team/campaigns/${camp.id}`}><b>{camp.title}</b>{camp.brand ? ` · ${camp.brand}` : ""}</a>: people you add here also go straight onto its client shortlist.</div>}
       <Kpis label="Discovery at a glance" items={[
         { label: "Waiting for review", value: pendingTotal, foot: "candidates", feat: pendingTotal > 0 },
-        { label: "Searches today", value: `${Number(today?.n || 0)} / ${cap}`, foot: `${DISCOVERY_CAPS.perPerson} per person` },
-        { label: "Added from discovery", value: Number(approvedTotal?.n || 0), foot: "creators, all time" },
-        { label: "Removal requests", value: removals.length, foot: removals.length ? "open: handle within 7 days" : "none open" },
+        { icon: "search", label: "Searches today", value: `${Number(today?.n || 0)} / ${cap}`, foot: `${DISCOVERY_CAPS.perPerson} per person` },
+        { icon: "people", label: "Added from discovery", value: Number(approvedTotal?.n || 0), foot: "creators, all time" },
+        { icon: "shield", label: "Removal requests", value: removals.length, foot: removals.length ? "open: handle within 7 days" : "none open" },
       ]} />
       <div className="cx-grid">
         <div className="cx-stack">
-          <Card title="New search">
+          <Card title="Search the web for new creators">
             {!cfg && <p className="note bad">Add the AI key in <a href="/team/admin/ai">Admin › AI key</a> first. The agent uses it to read the web.</p>}
             {off && <p className="note bad">The Discovery agent is switched off.</p>}
             <form action={run}>
               {campHidden}
-              <div className="fld"><label htmlFor="d-brief">Who are you looking for? Type it or tap the mic.</label>
-                <VoiceAsk mode="dictate" name="brief" rows={3} maxLength={300} label="Who are you looking for?"
-                  placeholder="e.g. Fitness creators in Mumbai who post in Hindi, 50k to 2 lakh followers"
-                  defaultValue={typeof searchParams?.brief === "string" ? searchParams.brief.slice(0, 300) : ""} /></div>
-              <SubmitButton className="btn plum cx-gap12" busy="Searching the web…" note="This takes about a minute. Keep this page open: the results appear below." disabled={!cfg || off || !canRun}>Find creators</SubmitButton>
+              <VoiceAsk mode="dictate" name="brief" rows={3} maxLength={300} label="Who are you looking for?"
+                placeholder="Who are you looking for? e.g. Fitness creators in Mumbai who post in Hindi, 50k to 2 lakh followers"
+                defaultValue={typeof searchParams?.brief === "string" ? searchParams.brief.slice(0, 300) : ""}>
+                <SubmitButton className="btn plum" busy="Searching, about a minute…" disabled={!cfg || off || !canRun}>Find creators</SubmitButton>
+              </VoiceAsk>
               <p className="hint" style={{ marginTop: 10 }}>
-                Takes about a minute. At most {DISCOVERY_CAPS.searches} web searches and {DISCOVERY_CAPS.candidates} candidates per search. {canRun ? "" : "Only owners and admins can start a search; anyone on the team can review."}
+                Type it, or tap the mic and speak in English or Hindi. Takes about a minute and finds up to {DISCOVERY_CAPS.candidates} people. Keep this page open. {canRun ? "" : "Only owners and admins can start a search; anyone on the team can review."}
               </p>
             </form>
           </Card>
 
-          <Card title={`Review queue (${pendingTotal.toLocaleString("en-IN")})`} id="queue" flush>
+          <Card title={`People found, waiting for you (${pendingTotal.toLocaleString("en-IN")})`} id="queue" flush>
             {pages > 1 && <div className="row hint" style={{ gap: 10, padding: "10px 16px", flexWrap: "wrap" }}>
               Showing {(page - 1) * 100 + 1}–{Math.min(page * 100, pendingTotal)} of {pendingTotal.toLocaleString("en-IN")}, confirmed first.
               {page > 1 && <a className="link" href={`${BACK}?page=${page - 1}${camp ? `&campaign=${camp.id}` : ""}#queue`}>← Previous 100</a>}
               {page < pages && <a className="link" href={`${BACK}?page=${page + 1}${camp ? `&campaign=${camp.id}` : ""}#queue`}>Next 100 →</a>}
             </div>}
+            {pending.length > 0 && <div className="cx-how">
+              <span><b>{camp ? "Add + shortlist" : "Add to Creators"}</b> saves the person to your Creators list, marked “not verified”{camp ? `, and puts them on the ${camp.title} shortlist` : ""}. Nobody is messaged.</span>
+              <span><b>Don't suggest again</b> takes them off this list for good. They are not added anywhere.</span>
+            </div>}
             {pending.length > 0 && <div className="cx-qbar">
               <form id="bulk-approve" action={bulkApprove} className="row" style={{ gap: 8, flexWrap: "wrap" }}>{campHidden}
-                <SubmitButton className="btn sm" busy="Adding…">Approve ticked</SubmitButton>
-                {confirmedCount > 0 && <button className="btn sm" name="all_confirmed" value="1">Approve {confirmedCount} confirmed by API</button>}
-                <span className="hint">Tick several to approve them together.</span>
+                <SubmitButton className="btn sm" busy="Adding…">Add ticked to Creators</SubmitButton>
+                {confirmedCount > 0 && <button className="btn sm" name="all_confirmed" value="1">Add {confirmedCount} checked with Instagram or YouTube</button>}
+                <span className="hint">Tick several to add them together.</span>
               </form>
             </div>}
-            {pending.length > 0 && !ig && <p className="cx-qnote">Instagram isn't connected, so handles, follower counts and photos aren't checked yet. Open each profile before you approve.</p>}
-            {pending.length === 0 ? <Empty title="Nothing to review">Run a search to fill the queue.</Empty> : (
+            {pending.length > 0 && !ig && <p className="cx-qnote">Instagram isn't connected, so handles, follower counts and photos aren't checked yet. Open each profile before you add them.</p>}
+            {pending.length === 0 ? <Empty title="Nothing to review">Run a search above and the people it finds appear here.</Empty> : (
               <div className="cx-cands">
                 {pending.map((c) => {
                   const conf = parse(c.confirmed) || {};
@@ -251,12 +257,12 @@ export default async function Page({ searchParams }) {
                             {[["niche", "Niche", "e.g. Finance"], ["city", "City", "e.g. Mumbai"], ["language", "Language", "e.g. Hindi"]].map(([n, l, ph]) => (
                               <div key={n} className="fld"><label htmlFor={`${n}-${c.id}`}>{l}</label><input id={`${n}-${c.id}`} name={n} form={form} defaultValue={c[n] || ""} placeholder={ph} maxLength={80} /></div>))}
                           </div>
-                          <p className="hint">Saved when you press Approve.</p>
+                          <p className="hint">Saved when you add them.</p>
                         </details>
                       </div>
                       <div className="cx-cand__a">
-                        <form id={form} action={approve}><input type="hidden" name="id" value={c.id} />{campHidden}<SubmitButton className="btn plum" busy="Adding…" aria-label={`Approve ${who}`}>{camp ? "Approve + shortlist" : "Approve"}</SubmitButton></form>
-                        <form action={reject}><input type="hidden" name="id" value={c.id} />{campHidden}<SubmitButton className="btn" busy="…" aria-label={`Reject ${who}`}>Reject</SubmitButton></form>
+                        <form id={form} action={approve}><input type="hidden" name="id" value={c.id} />{campHidden}<SubmitButton className="btn plum" busy="Adding…" aria-label={`Add ${who} to Creators`}>{camp ? "Add + shortlist" : "Add to Creators"}</SubmitButton></form>
+                        <form action={reject}><input type="hidden" name="id" value={c.id} />{campHidden}<SubmitButton className="btn" busy="…" aria-label={`Don't suggest ${who} again`}>Don't suggest again</SubmitButton></form>
                       </div>
                     </article>
                   );
@@ -268,7 +274,7 @@ export default async function Page({ searchParams }) {
           <Card title="Discovery plan" id="plan">
             {plan.total === 0 ? <>
               <p className="small" style={{ marginTop: 0 }}>A ready list of 80 searches across beauty, fashion, food, fitness, tech, finance education, travel, parenting, comedy, gaming, auto and regional creators in Hindi, Tamil, Telugu, Bengali, Marathi, Kannada, Malayalam, Punjabi and Gujarati. Run together, expect roughly 150 to 250 new creators to review, based on the first live searches.</p>
-              {canRun ? <form action={planAction}><input type="hidden" name="action" value="load" /><button className="btn plum">Load the plan</button></form> : <p className="hint">An owner or admin loads the plan.</p>}
+              {canRun ? <form action={planAction}><input type="hidden" name="action" value="load" /><button className="btn plum">Set up these searches</button></form> : <p className="hint">An owner or admin loads the plan.</p>}
             </> : <>
               <PlanRunner initial={plan} disabled={!cfg || off || !canRun} />
               {planLog.length > 0 && <details style={{ marginTop: 10 }}><summary className="hint">Last briefs</summary>

@@ -12,11 +12,11 @@ export const TEAM_NAV = [
   { key: "issues", label: "Issues", icon: "issues", href: "/team/disputes", count: "issues", also: ["disputes", "reports"] },
   { group: "Marketplace", items: [
     { key: "creators", label: "Creators", icon: "creators", href: "/team/creators", count: "creators", also: ["finder", "celebrities", "audience"] },
-    { key: "discovery", label: "Discover creators", icon: "spark", href: "/team/discovery" },
+    { key: "discovery", label: "Discover creators", icon: "discover", href: "/team/discovery" },
     { key: "brands", label: "Brands", icon: "brands", href: "/team/brands", count: "brands" },
     { key: "agencies", label: "Agencies", icon: "agency", href: "/team/f/agencies" },
     { key: "campaigns", label: "Campaigns", icon: "campaigns", href: "/team/campaigns", count: "campaigns", also: ["shortlist-desk"] },
-    { key: "mass", label: "Mass campaigns", icon: "agency", href: "/team/mass" },
+    { key: "mass", label: "Mass campaigns", icon: "mass", href: "/team/mass" },
     { key: "deals", label: "Deals", icon: "deals", href: "/team/crm", count: "deals", also: ["crm", "offers", "agreements"] },
     { key: "content", label: "Content", icon: "content", href: "/team/f/content", also: ["post-monitor", "proof-desk"] },
   ] },
@@ -27,7 +27,7 @@ export const TEAM_NAV = [
   { group: "Intelligence", items: [
     { key: "relationship-graph", label: "Relationship Graph", icon: "graph", href: "/team/f/relationship-graph" },
     { key: "campaign-dna", label: "Campaign DNA", icon: "dna", href: "/team/f/campaign-dna" },
-    { key: "account-health", label: "Account health", icon: "spark", href: "/team/f/account-health" },
+    { key: "account-health", label: "Account health", icon: "health", href: "/team/f/account-health" },
     { key: "insights", label: "Reports", icon: "reports", href: "/team/insights", also: ["cpv"] },
     { key: "admin", label: "Settings", icon: "gear", href: "/team/admin",
       also: ["settings", "members", "notifications", "audit", "system", "integrations", "referrals", "go-live", "api", "data-sources", "problems",
@@ -41,7 +41,7 @@ export const BRAND_NAV = [
   { key: "campaign-dna", label: "Campaign Memory", icon: "dna", href: "/brand/f/campaign-dna" },
   { key: "campaigns", label: "Campaigns", icon: "campaigns", href: "/brand?view=campaigns", also: ["boost", "offers", "agreements", "ambassadors"] },
   { group: "Creators", items: [
-    { key: "discover", label: "Discover creators", icon: "kit", href: "/brand/f/discover",
+    { key: "discover", label: "Discover creators", icon: "discover", href: "/brand/f/discover",
       also: ["ideas", "customer-match", "compare", "celebrities", "audience", "discovery-agent", "work-history", "representation", "outreach"] },
     { key: "shortlist", label: "Approve creators", icon: "creators", href: "/brand?view=campaigns#shortlists", count: "shortlist" },
     { key: "content", label: "Content & drafts", icon: "content", href: "/brand/f/content", also: ["post-monitor"] },

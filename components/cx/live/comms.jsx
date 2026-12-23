@@ -51,8 +51,8 @@ export async function Inbox({ who, reader, base, f }) {
     <Kpis items={[
       { feat: true, label: "Conversations", value: all.length, foot: "deals with messages", icon: "inbox" },
       { label: "Unread", value: unread.reduce((a, x) => a + x.unread, 0), foot: `in ${unread.length} ${unread.length === 1 ? "thread" : "threads"}`, icon: "inbox" },
-      { label: "Waiting on you", value: waiting.length, foot: "last message from the other side", icon: "spark" },
-      { label: "Active this week", value: week, foot: "threads with a new message", icon: "spark" },
+      { label: "Waiting on you", value: waiting.length, foot: "last message from the other side" },
+      { label: "Active this week", value: week, foot: "threads with a new message" },
     ]} />
     {tabs(base, f, [["", "All"], ["unread", `Unread (${unread.length})`], ["waiting", `Waiting on you (${waiting.length})`]])}
     <Card title={f === "unread" ? "Unread" : f === "waiting" ? "Waiting on you" : "All conversations"}>
@@ -85,10 +85,10 @@ export async function Content({ who, base, f }) {
   return <>
     <PageHead title={role === "brand" ? "Content & drafts" : "Content"} sub={role === "brand" ? "Drafts creators sent you to approve, and the posts that are live, with their numbers." : "Every draft and live post across all campaigns. Open one to approve, ask for changes or log results."} />
     <Kpis items={[
-      { feat: true, label: "Drafts to review", value: review.length, foot: review.length ? `oldest ${ageText(Math.min(...review.map((d) => when(d.draft_submitted_at) ?? Date.now())), Date.now())} ago` : "nothing waiting", icon: "spark" },
-      { label: "Changes asked", value: changes.length, foot: "back with the creator", icon: "spark" },
-      { label: "Live posts", value: live.length, foot: `${deals.length} pieces of content in all`, icon: "spark" },
-      { label: "Views on live posts", value: views.toLocaleString("en-IN"), foot: `${eng.toLocaleString("en-IN")} likes and comments`, icon: "spark" },
+      { feat: true, label: "Drafts to review", value: review.length, foot: review.length ? `oldest ${ageText(Math.min(...review.map((d) => when(d.draft_submitted_at) ?? Date.now())), Date.now())} ago` : "nothing waiting" },
+      { label: "Changes asked", value: changes.length, foot: "back with the creator" },
+      { label: "Live posts", value: live.length, foot: `${deals.length} pieces of content in all` },
+      { label: "Views on live posts", value: views.toLocaleString("en-IN"), foot: `${eng.toLocaleString("en-IN")} likes and comments` },
     ]} />
     {tabs(base, f, [["", `All (${deals.length})`], ["review", `To review (${review.length})`], ["live", `Live (${live.length})`]])}
     <Card title="Content" flush>
@@ -144,8 +144,8 @@ export async function Calendar({ who }) {
     <Kpis items={[
       { feat: true, label: "This week", value: week, foot: "dates in the next 7 days", icon: "cal" },
       { label: "Next 60 days", value: next.length, foot: "go-lives, drafts and shoots", icon: "cal" },
-      { label: "Overdue", value: late.length, foot: late.length ? "a post or draft is past its date" : "you're on time", icon: "spark" },
-      { label: "Active deals", value: deals.filter((d) => !["paid"].includes(d.stage)).length, foot: `${STAGE.confirmed.toLowerCase()} or live`, icon: "spark" },
+      { label: "Overdue", value: late.length, foot: late.length ? "a post or draft is past its date" : "you're on time" },
+      { label: "Active deals", value: deals.filter((d) => !["paid"].includes(d.stage)).length, foot: `${STAGE.confirmed.toLowerCase()} or live` },
     ]} />
     {late.length > 0 && <Card title="Overdue"><List list={late} /></Card>}
     <div className="cx-two">

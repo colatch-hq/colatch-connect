@@ -6,7 +6,7 @@ import { PageHeader, Card, DataTable, Cell, KpiStrip, Section, FilterChips, Filt
 import Pager, { pageHref } from "@/components/ui/Pager";
 import { MassStyle, StagePill, when } from "@/components/mass/parts";
 import { CopyLink } from "@/components/mass/Client";
-import { vendorByPortal, listCreators, vendorBoard, STAGES, STAGE_LABEL } from "@/lib/net/mass";
+import { vendorByPortal, listCreators, vendorBoard, STAGES, stageLabel } from "@/lib/net/mass";
 
 export async function generateMetadata({ params }) {
   if (!(await vendorByPortal(params.token))) notFound();
@@ -34,10 +34,10 @@ export default async function Page({ params, searchParams }) {
         { label: "Duplicates refused", value: mine.duplicates, foot: "already registered by someone" },
       ]} />
       <Section title="Your creators">
-        <FilterBar><FilterChips name="stage" label="Filter by status" current={stage} options={[{ value: "", label: "All" }, ...STAGES.map((s) => ({ value: s, label: STAGE_LABEL[s] }))]} /></FilterBar>
+        <FilterBar><FilterChips name="stage" label="Filter by status" current={stage} options={[{ value: "", label: "All" }, ...STAGES.filter((s) => (s !== "policy" || Number(v.needs_policy)) && (s !== "insurer" || Number(v.needs_insurer))).map((s) => ({ value: s, label: stageLabel(s, v) }))]} /></FilterBar>
         <DataTable caption="Your creators" rows={p.rows} empty={{ title: "No creators here yet.", body: "Share your registration link to get started." }} columns={[
           { key: "who", label: "Creator", render: (m) => <Cell title={m.name} sub={`${m.ref} · @${m.handle}`} /> },
-          { key: "stage", label: "Status", primary: true, render: (m) => <StagePill stage={m.stage} /> },
+          { key: "stage", label: "Status", primary: true, render: (m) => <StagePill stage={m.stage} k={m} /> },
           { key: "why", label: "Reason", render: (m) => (m.stage === "rejected" ? m.reject_reason : m.stage === "dropped" ? m.drop_reason : null) },
           { key: "at", label: "Registered", render: (m) => when(m.created_at) },
         ]} />

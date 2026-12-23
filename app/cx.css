@@ -9,12 +9,12 @@
 .cx{
   --font:var(--font-inter),'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
   --bg:#F4F4F6;--paper:#FFFFFF;--surface:#FFFFFF;--hover:#F4F4F6;--active:#F1F1F3;--sunk:#F4F4F6;--sunk-2:#ECECEF;
-  --ink:#111113;--ink-2:#111113;--ink-3:#55565E;--ink-4:#8E9099;--head:#111113;
+  --ink:#111113;--ink-2:#111113;--ink-3:#55565E;--ink-4:#666871;--head:#111113;
   --line:#ECECEF;--line-2:#F0F0F2;--line-3:#D9D9DE;
   --accent:#1F1524;--accent-2:#3A2344;--accent-fg:#FFFFFF;--soft-bg:#F1EEF3;--soft-fg:#1F1524;--link:#5B3E8A;
-  --gold:#B8862A;--gold-2:#E8B84B;--gold-tint:#FBF4E2;--gold-ink:#B8862A;--gold-text:#7A5512;
+  --gold:#B8862A;--gold-2:#E8B84B;--gold-tint:#FBF4E2;--gold-ink:#805A12;--gold-text:#7A5512;
   --gold-foil:linear-gradient(135deg,#C8962E,#F2D163);
-  --pill-plum-bg:#EEE9F6;--pill-plum:#5B3E8A;--pill-orange-bg:#FFF1E5;--pill-orange:#B4561E;--pill-blue-bg:#EAF3FF;--pill-blue:#2F5FA5;
+  --pill-plum-bg:#EEE9F6;--pill-plum:#5B3E8A;--pill-orange-bg:#FFF1E5;--pill-orange:#9C4614;--pill-blue-bg:#EAF3FF;--pill-blue:#2F5FA5;
   --tick:#3B82F6;--dot:#E5484D;
   --bad:#B3261E;--bad-tint:#FBEAE8;
   --bar:#D7D7DC;--bar-hi:#1F1524;--bar-soft:#ECECEF;--grid:#F0F0F2;
@@ -32,7 +32,7 @@
 }
 :root[data-theme="dark"] .cx{
   --bg:#08090A;--paper:#0F1012;--surface:#0F1012;--hover:#17181B;--active:#1E1F23;--sunk:#17181B;--sunk-2:#1E1F23;
-  --ink:#F2F2F3;--ink-2:#F2F2F3;--ink-3:#A1A3AB;--ink-4:#6E7079;--head:#F2F2F3;
+  --ink:#F2F2F3;--ink-2:#F2F2F3;--ink-3:#A1A3AB;--ink-4:#92949D;--head:#F2F2F3;
   --line:#202125;--line-2:#18191C;--line-3:#2A2B30;
   --accent:#E7E1EE;--accent-2:#FFFFFF;--accent-fg:#111113;--soft-bg:rgba(231,225,238,.1);--soft-fg:#E7E1EE;--link:#C9B2EE;
   --gold:#E8B84B;--gold-tint:rgba(232,184,75,.12);--gold-ink:#E8B84B;--gold-text:#E8B84B;
@@ -658,3 +658,114 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .net .cx h3.cx-soch{margin:20px 0 12px;padding-top:16px;border-top:1px solid var(--line-2);font-size:13px;font-weight:600}
 
 .net .cx .cx-notes{margin:0;padding-left:18px;display:grid;gap:6px}
+
+/* ------------------------------------------------------------------ contact buttons (components/cx/Contact.jsx) */
+.cx-cts{display:inline-flex;gap:4px}
+.net .cx .cx-ct1{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;border:1px solid var(--line-3);background:var(--paper);color:var(--ink)}
+.net .cx .cx-ct1:hover{background:var(--soft-bg);border-color:var(--accent)}
+.cx-ct1 svg{width:16px;height:16px}
+.net .cx .cx-ctb{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line-3);background:var(--paper);color:var(--ink);font-size:13px;font-weight:600;white-space:nowrap}
+.net .cx .cx-ctb:hover{background:var(--hover);border-color:var(--accent)}
+.net .cx .cx-ctb.main{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.net .cx .cx-ctb.none{border-style:dashed;color:var(--ink-3);font-weight:500}
+.cx-ctb svg{width:17px;height:17px;flex:none}
+
+/* ------------------------------------------------------------------ Creators table */
+.net .cx .cx-crwrap.ui-table-wrap.scroll-x{overflow-x:auto;overflow-y:visible;background:var(--paper)}
+.net .cx .cx-crwrap .ui-table{min-width:1180px;width:100%;border-collapse:separate;border-spacing:0}
+.net .cx .cx-crwrap .ui-table th{white-space:nowrap;border-bottom:1px solid var(--line)}
+.net .cx .cx-crwrap .ui-table thead th{position:static}
+.net .cx .cx-crwrap .ui-table :is(th,td).cx-cc1{position:sticky;left:0;z-index:4;background:var(--paper);width:44px;min-width:44px;padding:0 0 0 6px}
+.net .cx .cx-crwrap .ui-table :is(th,td).cx-cc2{position:sticky;left:0;z-index:4;background:var(--paper);min-width:230px;box-shadow:1px 0 0 var(--line)}
+.net .cx .cx-crwrap .ui-table .cx-cc1~.cx-cc2{left:44px}
+.net .cx .cx-crwrap .ui-table tbody tr:hover :is(.cx-cc1,.cx-cc2){background:var(--hover)}
+.net .cx .cx-crwrap .ui-table th a{color:inherit;display:inline-flex;gap:4px}
+.net .cx .cx-crwrap .ui-table th a:hover,.net .cx .cx-crwrap .ui-table th a[aria-current]{color:var(--ink);font-weight:600}
+.net .cx .cx-crwrap .ui-table td b{font-weight:600}
+.cx-crname{display:flex;align-items:center;gap:10px;min-width:0}
+.cx-crname>span:last-child{min-width:0;display:grid}
+.net .cx .cx-crname a{font-weight:600;color:var(--ink);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.net .cx .cx-crname a:hover{text-decoration:underline}
+.cx-crname small{font-size:12px;color:var(--ink-3);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx-crwrap .cx-dim{color:var(--ink-4)}
+.cx-crwrap .cx-nw{display:inline-block;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+@media (max-width:640px){
+  .net .cx .cx-crwrap .ui-table :is(th,td).cx-cc2{min-width:168px}
+  .net .cx .cx-crname a,.cx-crname small{max-width:104px}
+}
+
+/* ------------------------------------------------------------------ Creator profile */
+.cx-prof{background:var(--paper);border-radius:14px;padding:20px 24px 22px;margin:0}
+.cx-prof__back{font-size:12.5px;color:var(--ink-3)}
+.net .cx .cx-prof__back:hover{color:var(--ink);text-decoration:underline}
+.cx-prof__top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:20px;align-items:center;margin-top:14px}
+.net .cx h1.cx-prof__n{margin:0;font-size:24px;line-height:1.25;font-weight:600;letter-spacing:-.02em;color:var(--ink);overflow-wrap:anywhere}
+.net .cx .cx-prof__s{margin:4px 0 0;font-size:13.5px;line-height:1.5;color:var(--ink-3)}
+.cx-prof__p{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.cx-prof__a{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.cx-prof__c{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.cx-prof__c form{display:inline-flex}
+.cx-prof__c small{font-size:12.5px;color:var(--ink-3)}
+.net .cx dl.cx-nums{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;margin:0;background:var(--line);border-radius:14px;overflow:hidden}
+.cx-nums>div{background:var(--paper);padding:16px 18px}
+.cx-nums dt{font-size:12.5px;color:var(--ink-3)}
+.cx-nums dd{margin:4px 0 0;font-size:23px;line-height:1.25;font-weight:600;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
+.cx-nums dd.no,.cx-soc dd.no{font-size:14px;font-weight:500;letter-spacing:0;color:var(--ink-3);line-height:29px}
+.net .cx .cx-nums p{margin:2px 0 0;font-size:12px;line-height:1.4;color:var(--ink-3)}
+.net .cx .cx-quiet{margin:0;padding:14px 18px;background:var(--paper);border-radius:12px;font-size:13px;color:var(--ink-3)}
+.net .cx details.cx-fold{background:var(--paper);border-radius:12px;scroll-margin-top:72px}
+.cx-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;padding:0 18px;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--ink);list-style:none}
+.cx-fold>summary::-webkit-details-marker{display:none}
+.cx-fold>summary::after{content:"+";font-size:18px;font-weight:400;color:var(--ink-3)}
+.cx-fold[open]>summary::after{content:"\2013"}
+.cx-fold__b{padding:4px 18px 18px}
+@media (max-width:1100px){.net .cx dl.cx-nums{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){
+  .cx-prof{padding:16px}
+  .cx-prof__top{grid-template-columns:auto minmax(0,1fr);gap:14px}
+  .cx-prof__top .ui-ava{--s:64px!important}
+  .net .cx h1.cx-prof__n{font-size:20px}
+  .cx-prof__a{grid-column:1/-1;justify-content:stretch}
+  .net .cx .cx-prof__a>*{flex:1 1 0;justify-content:center;text-align:center}
+  .cx-prof__c .cx-ctb{flex:1 1 40%;justify-content:center}
+  .net .cx dl.cx-nums{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cx-nums>div{padding:13px 14px}
+}
+
+/* ------------------------------------------------------------------ Discover search box: text on top, mic + language left, button right */
+.cx-dictate{border:1px solid var(--line-3);border-radius:14px;background:var(--paper);overflow:hidden}
+.cx-dictate:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft-bg)}
+.net .cx .cx-dictate textarea{display:block;border:0;border-radius:0;box-shadow:none;outline:0;background:transparent;padding:16px 18px 8px;font-size:15px;line-height:1.5;min-height:84px;resize:none}
+.cx-dictate-bar{margin:0;padding:10px 12px;gap:10px;border-top:1px solid var(--line-2)}
+.cx-dictate-bar .cx-voice{gap:8px}
+.cx-dictate-bar .cx-mic{width:40px;height:40px}
+.cx-dictate-bar .cx-go{margin-left:auto;display:flex}
+.net .cx .cx-dictate-bar .cx-go .btn{min-height:40px;padding:0 20px;font-weight:600}
+.cx-voice-lang{border-color:var(--line-3)}
+.cx-voice-lang button{min-height:34px;padding:0 11px;font-size:12.5px;color:var(--ink-3)}
+.cx-voice-lang button.on{background:var(--accent);color:var(--accent-fg)}
+.cx-dictate+.cx-voice-note,.cx-dictate-n{display:block;margin:8px 2px 0}
+.cx .cx-how{display:grid;grid-template-columns:1fr 1fr;gap:10px 24px;margin:0 14px 14px;padding:12px 14px;border-radius:10px;background:var(--hover);font-size:12.5px;line-height:1.5;color:var(--ink-3)}
+.cx-how b{color:var(--ink)}
+@media (max-width:640px){
+  .cx .cx-how{grid-template-columns:1fr}
+  .cx-dictate-bar .cx-go{order:2;margin-left:0;flex:1 1 100%}
+  .net .cx .cx-dictate-bar .cx-go .btn{width:100%;justify-content:center;min-height:46px}
+}
+.cx-crsec{position:relative}
+.cx-crview{float:right;margin-left:12px}
+.net .cx .cx-crsec{margin-top:4px}
+.net .cx .cx-crsec .cx-bulk{margin-top:10px}
+@media (max-width:640px){.cx-ask-eg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.cx-ask-eg a{white-space:nowrap}}
+.cx-crsec>:is(.ui-table-wrap,.cx-bulk,.ai-read,.cx-people,.tr-gap,.cx-filters-fold[open]){clear:both}
+.cx-crsec>.cx-filters-fold{margin-bottom:12px}
+/* A page header with only a button in its top row: title left, button right, on one line */
+@media (min-width:641px){.net .cx .ui-head--plain .ui-head__in:has(>.ui-head__top>.ui-head__actions){display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:16px}
+.net .cx .ui-head--plain .ui-head__top:has(>.ui-head__actions){flex:none;margin:0}
+.net .cx .ui-head--plain .ui-head__top:has(>.ui-head__actions) .ui-crumbs{display:none}
+.net .cx .ui-head--plain .ui-head__in>.ui-head__main{flex:1;min-width:0}}
+/* Featured figures: solid, readable gold instead of the pale foil */
+.net .cx :is(.ui-kpi--featured .ui-kpi__num,.ui-foil,.tr-gold){background:none;color:var(--gold-text);-webkit-text-fill-color:currentColor}
+/* A button that can't be pressed looks like it, also inside a locked form */
+.net .cx :is(.btn,.btn-foil,.cx-btn):disabled{background:var(--sunk);border:1px dashed var(--line-3);color:var(--ink-3);opacity:1;cursor:not-allowed;box-shadow:none}
+.net .cx .fld textarea{padding:10px 12px;line-height:1.5}

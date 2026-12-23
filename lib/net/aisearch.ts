@@ -358,16 +358,18 @@ function anyOf(cols: string[], terms: string[], args: any[]): string | null {
 }
 
 /** WHERE parts for the filter. `override` swaps one dimension (used to count suggestions). */
-export function whereFor(f: Filters, override: Partial<Filters> = {}): { where: string[]; args: any[] } {
+/** `maybe` keeps people whose city, language or follower count simply isn't filled in. Talent always has to match. */
+export function whereFor(f: Filters, override: Partial<Filters> = {}, maybe = false): { where: string[]; args: any[] } {
   const g = { ...f, ...override };
   const where: string[] = [], args: any[] = [];
   const push = (c: string | null) => { if (c) where.push(c); };
   push(anyOf(['name', 'handle'], g.names.map((n) => n.replace(/^@/, '')), args));
   push(nicheClause(g.niches, args));
-  push(anyOf(['city', 'state'], g.cities, args));
-  push(anyOf(['language'], g.languages, args));
-  if (g.followersMin != null) { where.push('followers >= ?'); args.push(g.followersMin); }
-  if (g.followersMax != null) { where.push('followers <= ?'); args.push(g.followersMax); }
+  const open = (c: string | null, blank: string) => push(c && maybe ? `(${c} OR ${blank})` : c);
+  open(anyOf(['city', 'state'], g.cities, args), "(COALESCE(city,'') = '' AND COALESCE(state,'') = '')");
+  open(anyOf(['language'], g.languages, args), "COALESCE(language,'') = ''");
+  if (g.followersMin != null) { where.push(maybe ? '(followers >= ? OR followers IS NULL)' : 'followers >= ?'); args.push(g.followersMin); }
+  if (g.followersMax != null) { where.push(maybe ? '(followers <= ? OR followers IS NULL)' : 'followers <= ?'); args.push(g.followersMax); }
   return { where, args };
 }
 
@@ -426,6 +428,14 @@ export type Suggestion = { label: string; add: { talent?: string; city?: string;
  * Real counts of how many more creators a related niche, a nearby city, or a wider follower range would add.
  * `base` is the rest of the page's WHERE (status, gender…), which every count keeps.
  */
+/** People who could fit but have details missing, fewest gaps first. Each says what to check. */
+export async function maybes(f: Filters, base: { where: string[]; args: any[] }, skip: string[], limit = 12) {
+  if (!f.niches.length || !(f.cities.length || f.languages.length || base.where.includes('gender = ?'))) return [];
+  const w = whereFor(f, {}, true), where = base.where.map((c) => (c === 'gender = ?' ? "(gender = ? OR COALESCE(gender,'') = '')" : c));
+  const rows = ((await env.DB.prepare(`SELECT * FROM creators WHERE ${[...where, ...w.where].join(' AND ')} AND NOT (id = ANY(?)) ORDER BY (CASE WHEN COALESCE(city,'') = '' AND COALESCE(state,'') = '' THEN 2 ELSE 0 END) + (CASE WHEN COALESCE(language,'') = '' THEN 1 ELSE 0 END) + (CASE WHEN followers IS NULL THEN 1 ELSE 0 END), engagement_rate DESC NULLS LAST, followers DESC NULLS LAST, id LIMIT ${Math.min(limit, 50)}`)
+    .bind(...base.args, ...w.args, `{${skip.map((x) => `"${x.replace(/["\\]/g, '')}"`).join(',')}}`).all()).results ?? []) as any[];
+  return rows.map((r) => ({ ...r, _gaps: [f.cities.length && !r.city && !r.state && 'city', f.languages.length && !r.language && 'language', where !== base.where && base.where.includes('gender = ?') && !r.gender && 'gender', (f.followersMin != null || f.followersMax != null) && r.followers == null && 'followers'].filter(Boolean) })).filter((r) => r._gaps.length);
+}
 export async function suggestions(f: Filters, base: { where: string[]; args: any[] }, current: number): Promise<Suggestion[]> {
   const count = async (o: Partial<Filters>) => {
     const w = whereFor(f, o);

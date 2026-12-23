@@ -102,13 +102,15 @@ async function setDisabled(fd) {
 async function issueReset(fd) {
   "use server";
   const me = await requireTeam("team", BACK);
-  const t = await env.DB.prepare("SELECT id, email, name, role, disabled_at FROM team_users WHERE id=?").bind(String(fd.get("id") ?? "")).first();
+  const t = await env.DB.prepare("SELECT id, email, name, role, disabled_at, password_hash = 'login-disabled' AS invited FROM team_users WHERE id=?").bind(String(fd.get("id") ?? "")).first();
   if (!t) go("err", "That member no longer exists.");
   if (t.disabled_at) go("err", "Enable this login before sending a reset link.");
   if (t.role === "owner" && t.id !== me.id && !can(me.role, "owner")) go("err", "Only an owner can reset an owner's password.");
   await audit({ kind: "team", id: me.id }, "team.reset_link_issued", "team_user", t.id);
-  const status = await sendLink(me, t, "password_reset");
-  go("ok", status === "sent" ? `Reset link emailed to ${t.email}.` : `Reset link for ${t.email} is below.`);
+  // Someone who never set a password gets the invitation again, not a "reset your password" email.
+  const fresh = Number(t.invited) === 1 || t.invited === true;
+  const status = await sendLink(me, t, fresh ? "team_invite" : "password_reset");
+  go("ok", status === "sent" ? `${fresh ? "Invite" : "Reset link"} emailed to ${t.email}.` : `Reset link for ${t.email} is below.`);
 }
 
 async function dismissLink() {
