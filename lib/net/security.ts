@@ -67,14 +67,17 @@ async function sha256(text: string): Promise<string> {
 }
 
 export const RESET_HOURS = 2;
+/** A first invitation, for a login that has no password yet, lasts longer: people don't open it at once. */
+export const INVITE_DAYS = 3;
 
 /** Creates a single-use reset token. Only its hash is stored; the raw token goes in the link once. */
-export async function createResetToken(userKind: 'creator' | 'team' | 'brand', userId: string, createdBy: string | null): Promise<string> {
+export async function createResetToken(userKind: 'creator' | 'team' | 'brand', userId: string, createdBy: string | null, hours: number = RESET_HOURS): Promise<string> {
+  const life = Math.min(Math.max(1, Math.trunc(hours) || RESET_HOURS), INVITE_DAYS * 24);
   const raw = b64url(crypto.getRandomValues(new Uint8Array(32)));
   // A new link cancels any earlier unused one for the same person.
   await env.DB.prepare('UPDATE password_resets SET used_at = now() WHERE user_kind = ? AND user_id = ? AND used_at IS NULL').bind(userKind, userId).run();
   await env.DB.prepare(
-    `INSERT INTO password_resets (token_hash, user_kind, user_id, created_by, expires_at) VALUES (?, ?, ?, ?, now() + interval '${RESET_HOURS} hours')`
+    `INSERT INTO password_resets (token_hash, user_kind, user_id, created_by, expires_at) VALUES (?, ?, ?, ?, now() + interval '${life} hours')`
   ).bind(await sha256(raw), userKind, userId, createdBy).run();
   return raw;
 }
