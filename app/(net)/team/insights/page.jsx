@@ -32,7 +32,8 @@ export default async function Page() {
   let filled72 = 0;
   for (const k of live) {
     const list_ = (byCamp.get(k.id) ?? []).sort((x, y) => ms(x.created_at) - ms(y.created_at));
-    if (list_.length) firstHrs.push((ms(list_[0].created_at) - ms(k.created_at)) / 36e5);
+    // An application dated before the brief (imported records) says nothing about speed, so it is left out.
+    if (list_.length && ms(list_[0].created_at) >= ms(k.created_at)) firstHrs.push((ms(list_[0].created_at) - ms(k.created_at)) / 36e5);
     const need = k.creators_needed || 1;
     const within = list_.filter((a) => ms(a.created_at) - ms(k.created_at) < 72 * 36e5).length;
     if (within >= need) filled72++;

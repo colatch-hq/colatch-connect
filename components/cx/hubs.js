@@ -500,7 +500,7 @@ export const TEAM_NAV = [
    {
     "key": "agent",
     "label": "Agents",
-    "icon": "spark",
+    "icon": "discover",
     "tabs": [
      {
       "label": "Discovery agent",
@@ -812,7 +812,7 @@ export const BRAND_NAV = [
    {
     "key": "agent",
     "label": "Agents",
-    "icon": "spark",
+    "icon": "discover",
     "tabs": [
      {
       "label": "Discovery agent",

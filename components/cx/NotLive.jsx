@@ -26,10 +26,10 @@ export function GoLiveMap() {
   const partner = rows.filter(([, f]) => f.needs.includes("A signed partner")).length;
   return <>
     <Kpis label="Go-live map" items={[
-      { feat: true, label: "Features", value: rows.length, foot: "in the prototype", icon: "spark" },
-      { label: "Ready on day one", value: day1, foot: "Colatch's own data", icon: "spark" },
-      { label: "Need the Meta app", value: meta, foot: "one approval unlocks all", icon: "spark" },
-      { label: "Need a partner", value: partner, foot: "payments, e-sign, data, store", icon: "spark" },
+      { feat: true, label: "Features", value: rows.length, foot: "in the prototype" },
+      { label: "Ready on day one", value: day1, foot: "Colatch's own data" },
+      { label: "Need the Meta app", value: meta, foot: "one approval unlocks all" },
+      { label: "Need a partner", value: partner, foot: "payments, e-sign, data, store" },
     ]} />
     <Card title="Feature by feature" flush>
       <div className="cx-tw"><table className="cx-dt cards">

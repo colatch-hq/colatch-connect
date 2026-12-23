@@ -10,6 +10,7 @@ import { findSimilar } from "@/lib/net/lookalike";
 import { SKILLS, CITIES } from "@/lib/net/match";
 import { interpret, whereFor, rankRows, scoreSql, suggestions, maybes, logSearch, hasInput, normFields, splitAsk } from "@/lib/net/aisearch";
 import VoiceAsk from "@/components/cx/VoiceAsk";
+import { ContactIcons } from "@/components/cx/Contact";
 import { addToShortlist, shortlistMessage, shortlistTargets } from "@/lib/net/shortlist";
 import { audit } from "@/lib/net/security";
 import { importCreators, importMessage } from "@/lib/net/sheetImport";
@@ -19,7 +20,9 @@ import { creatorStatusLabel, nicheLabel, inrFull } from "@/components/team/label
 import { weekSeries } from "@/lib/net/dashboard";
 import { PageHeader, KpiStrip, FilterBar, FilterChips, DataTable, Grid, Section, Card, AsideCard, InlineState, Pill, Split, Cell, Avatar, Pager, paginate, pageHref } from "@/components/ui";
 
-export const metadata = { title: "Influencer finder", robots: { index: false, follow: false } };
+const PAGE = 50;
+
+export const metadata = { title: "Creators", robots: { index: false, follow: false } };
 
 async function saveLookup(fd) {
   "use server";
@@ -179,8 +182,9 @@ export default async function Page({ searchParams }) {
   const poolN = aiAsked ? Number((await env.DB.prepare(`SELECT COUNT(*) n FROM creators WHERE ${where.join(" AND ")}`).bind(...args).first().catch(() => null))?.n ?? -1) : -1;
   const ai = aiAsked ? await interpret(fields, { actor: me.id, pool: poolN }).catch(() => null) : null;
   if (ai) { const w = whereFor(ai.filters); where.push(...w.where); args.push(...w.args); }
-  const order = sort === "er" ? "engagement_rate DESC NULLS LAST" : sort === "views" ? "avg_views DESC NULLS LAST" : sort === "quality" ? "quality_score DESC NULLS LAST" : sort === "new" ? "created_at DESC" : "followers DESC NULLS LAST";
+  const order = sort === "er" ? "engagement_rate DESC NULLS LAST" : sort === "views" ? "avg_views DESC NULLS LAST" : sort === "quality" ? "quality_score DESC NULLS LAST" : sort === "new" ? "created_at DESC" : sort === "rate" ? "NULLIF(rate_reel, 0) ASC NULLS LAST" : sort === "name" ? "LOWER(COALESCE(NULLIF(name, ''), handle)) ASC" : "followers DESC NULLS LAST";
   let rows = [];
+  let pg = null;
   let total = 0;
   let dbErr = "";
   let extraStatuses = [];
@@ -199,8 +203,12 @@ export default async function Page({ searchParams }) {
         rows = (await env.DB.prepare(`SELECT * FROM creators WHERE ${where.join(" AND ")} ORDER BY (${sc.expr}) DESC, followers DESC NULLS LAST, id ASC LIMIT 200`).bind(...args, ...sc.args).all()).results ?? [];
         rows = rankRows(rows, ai.filters);
       } else {
-        rows = (await env.DB.prepare(`SELECT * FROM creators WHERE ${where.join(" AND ")} ORDER BY ${order}, id ASC LIMIT 200`).bind(...args).all()).results ?? [];
+        // Every creator can be reached: the database counts them all and returns one page at a time.
+        const all = Number((await env.DB.prepare(`SELECT COUNT(*) n FROM creators WHERE ${where.join(" AND ")}`).bind(...args).first())?.n ?? 0);
+        const pages = Math.max(1, Math.ceil(all / PAGE)), page = Math.min(Math.max(1, int(u.page) || 1), pages), start = (page - 1) * PAGE;
+        rows = (await env.DB.prepare(`SELECT * FROM creators WHERE ${where.join(" AND ")} ORDER BY ${order}, id ASC LIMIT ${PAGE} OFFSET ${start}`).bind(...args).all()).results ?? [];
         if (ai) rows = rows.map((r) => ({ ...r, _why: rankRows([r], ai.filters)[0]._why }));
+        pg = { rows, page, pages, size: PAGE, total: all, from: all ? start + 1 : 0, to: start + rows.length };
       }
     }
     pf = await platformsFor(env, rows.map((r) => r.id));
@@ -208,7 +216,8 @@ export default async function Page({ searchParams }) {
     // Stored statuses outside the standard list (e.g. "active") still get a filter option.
     extraStatuses = ((await soon.statuses).results ?? []).map((r) => r.status).filter((x) => x && !CREATOR_STATUSES.includes(x));
   } catch (e) { dbErr = e instanceof Error ? e.message : String(e); }
-  let matched = rows.length, sugg = [], maybe = [];
+  pg = pg || paginate(rows, u.page, PAGE);
+  let matched = pg.total, sugg = [], maybe = [];
   if (ai && !dbErr && !seed) {
     matched = Number((await env.DB.prepare(`SELECT COUNT(*) n FROM creators WHERE ${where.join(" AND ")}`).bind(...args).first().catch(() => null))?.n ?? rows.length);
     [sugg, maybe] = await Promise.all([suggestions(ai.filters, base, matched).catch(() => []), matched < 12 && !fLike ? maybes(ai.filters, base, rows.map((r) => String(r.id))).catch(() => []) : [], logSearch(me.email, ai.mode, ai.filters, matched, Date.now() - t0)]);
@@ -243,11 +252,11 @@ export default async function Page({ searchParams }) {
     // Review queue: newest creators with no quality score yet (read-only).
     env.DB.prepare("SELECT id, name, handle, followers, city, created_at, COUNT(*) OVER () total FROM creators WHERE quality_score IS NULL AND COALESCE(status, '') <> 'blacklisted' ORDER BY created_at DESC LIMIT 5").all().then((r) => r.results ?? []).catch(() => []),
     // Size bar for the whole database; not needed when a search is on.
-    filtered ? null : env.DB.prepare(
+    ai || fLike ? null : env.DB.prepare(
       `SELECT COALESCE(NULLIF(tier, ''), CASE WHEN followers IS NULL THEN NULL WHEN followers < 10000 THEN 'Nano' WHEN followers < 100000 THEN 'Micro'
          WHEN followers < 500000 THEN 'Mid' WHEN followers < 1000000 THEN 'Macro' ELSE 'Mega' END) t, COUNT(*) n
-       FROM creators WHERE COALESCE(status, '') <> 'blacklisted' GROUP BY 1`
-    ).all().then((r) => r.results ?? []).catch(() => null),
+       FROM creators WHERE ${where.join(" AND ")} GROUP BY 1`
+    ).bind(...args).all().then((r) => r.results ?? []).catch(() => null),
   ]);
   const kn = (v) => (kpi ? Number(v || 0) : "—");
   const joined = weekSeries(joinedAt, Date.now(), 12);
@@ -262,9 +271,10 @@ export default async function Page({ searchParams }) {
     const qs = sp.toString();
     return `/team/creators${qs ? `?${qs}` : ""}`;
   };
-  const asTable = u.view === "table";
-  const viewHref = (v) => { const sp = new URLSearchParams(sortHref(sort).split("?")[1] || ""); sp.delete("view"); if (v === "table") sp.set("view", "table"); const qs = sp.toString(); return `/team/creators${qs ? `?${qs}` : ""}#finder`; };
-  const SORTS = [["followers", "Biggest first"], ["er", "Best engagement"], ["views", "Most viewed"], ["quality", "Best quality score"], ["new", "Newest"]];
+  // Table first: the team compares creators side by side. Cards stay one tap away.
+  const asTable = u.view !== "cards";
+  const viewHref = (v) => { const sp = new URLSearchParams(sortHref(sort).split("?")[1] || ""); sp.delete("view"); if (v === "cards") sp.set("view", "cards"); const qs = sp.toString(); return `/team/creators${qs ? `?${qs}` : ""}#finder`; };
+  const SORTS = [["followers", "Biggest first"], ["er", "Best engagement"], ["views", "Most viewed"], ["rate", "Lowest reel rate"], ["quality", "Best quality score"], ["new", "Newest"], ["name", "Name A to Z"]];
   const TIERS = ["Nano", "Micro", "Mid", "Macro", "Mega"];
   // The size bar covers every creator it describes: the whole database (read-only roll-up) when nothing is
   // filtered, otherwise every row in this list. Creators without a follower count get their own "Size not known" part.
@@ -274,43 +284,55 @@ export default async function Page({ searchParams }) {
   else for (const r of rows) tierCount[tierOf(r)] = (tierCount[tierOf(r)] || 0) + 1;
   const tierParts = [...TIERS, "Size not known"].map((t) => ({ label: t, n: tierCount[t] || 0 })).filter((x) => x.n > 0);
   const tierTotal = tierParts.reduce((a, x) => a + x.n, 0);
-  const pg = paginate(rows, u.page, 24);
+  // Tapping a heading sorts by it, and keeps every filter.
+  const by = (v, text, arrow = "↓") => (seed ? text : <a href={`${sortHref(v)}#finder`} aria-current={sort === v ? "true" : undefined} title={`Sort by ${text.toLowerCase()}`}>{text}{sort === v ? <span aria-hidden="true">{arrow}</span> : null}</a>);
+  const none = (why) => <span className="cx-dim" title={why}>—</span>;
+  const mtOf = (c) => { try { return (typeof c.metrics === "string" ? JSON.parse(c.metrics) : c.metrics) || {}; } catch { return {}; } };
+  const viewsOf = (c) => mtOf(c).median_views || (c.avg_views > 0 ? Math.round(c.avg_views) : null);
+  const num = (v, why) => (v != null && v !== "" ? compact(Math.round(Number(v))) : none(why));
+  const NOIG = "Not known yet. Comes from Instagram or a sheet.";
   const columns = [
-    { key: "creator", label: "Creator", render: (c) => (
-      <span className="tr-person"><Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={40} />
-        <Cell title={<>{c.name || c.handle}{c.verified ? " ✓" : ""}</>} sub={<span>@{c.handle}</span>} /></span>
-    ) },
-    ...(targets.length ? [{ key: "pick", label: "Pick", labelHidden: true, primary: true, render: (c) => (
+    ...(targets.length ? [{ key: "pick", label: "Pick", labelHidden: true, className: "cx-cc1", render: (c) => (
       <label className="cx-pick" title="Tick to add to a campaign shortlist"><input type="checkbox" name="ids" value={c.id} form="bulk-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>
     ) }] : []),
-    ...(ai && !seed ? [{ key: "match", label: "Why it matched", render: (c) => <span className="small">{c._why || <span className="muted">bio or tags</span>}</span> }] : []),
+    { key: "creator", label: by("name", "Creator", "↑"), className: "cx-cc2", render: (c) => (
+      <span className="cx-crname"><Avatar name={c.name || c.handle} src={c.profile_pic || undefined} size={36} />
+        <span><a href={`/team/creators/${c.id}`}>{c.name || c.handle}{c.verified ? " ✓" : ""}</a><small>@{c.handle}</small></span></span>
+    ) },
+    { key: "contact", label: "Contact", render: (c) => <ContactIcons c={c} /> },
+    ...(ai && !seed ? [{ key: "match", label: "Why it matched", render: (c) => <span className="small">{c._why || <span className="cx-dim">bio or tags</span>}</span> }] : []),
     ...(seed ? [{ key: "why", label: "Why similar", render: (c) => <span className="tr-simwhy"><span className="sim-score sm">{c._score}<small>/100</small></span> <span className="small">{c._why}</span></span> }] : []),
-    { key: "talent", label: "Talent · niche", render: (c) => (!has.talent(c) ? <span className="muted">—</span> : <>
-      <span className="tr-why">{(c.skills || "").split(",").filter(Boolean).slice(0, 2).map((s) => <span key={s} className="tag">{s.trim()}</span>)}{c.niche && <span className="tag">{nicheLabel(c.niche.split(",")[0])}</span>}</span>
-      {(pf[c.id]?.length > 0 || audienceSummary(c)) && <div className="finder-meta">{(pf[c.id] ?? []).map((p) => <span key={p.platform} className="pf-chip" title={PLATFORM_LABEL[p.platform]}>{PLATFORM_LABEL[p.platform]}{p.followers != null ? ` ${compact(p.followers)}` : ""}</span>)}{audienceSummary(c) && <span className="aud-line">Audience: {audienceSummary(c)}</span>}</div>}
-    </>) },
-    { key: "city", label: "City", render: (c) => c.city || <span className="muted">—</span> },
-    { key: "followers", label: "Followers", num: true, primary: true, render: (c) => compact(c.followers) },
-    { key: "views", label: "Avg views", num: true, render: (c) => (c.avg_views > 0 ? compact(Math.round(c.avg_views)) : <span className="muted">—</span>) },
-    { key: "er", label: "Engagement", num: true, render: (c) => { const b = erBand(c.engagement_rate, c.followers); return c.engagement_rate != null ? <span className={`pill ${b.tone}`}>{c.engagement_rate}%</span> : <span className="muted">—</span>; } },
-    { key: "quality", label: "Quality", num: true, render: (c) => c.quality_score ?? <span className="muted" title="Not reviewed yet">—</span> },
-    { key: "rate", label: "Reel rate", num: true, render: (c) => (c.rate_reel ? inrFull(c.rate_reel) : <span className="muted">—</span>) },
+    { key: "followers", label: by("followers", "Followers"), num: true, render: (c) => <b>{num(c.followers, NOIG)}</b> },
+    { key: "views", label: by("views", "Avg views"), num: true, render: (c) => num(viewsOf(c), NOIG) },
+    { key: "er", label: by("er", "Engagement"), num: true, render: (c) => { const b = erBand(c.engagement_rate, c.followers); return c.engagement_rate != null ? <span className={`pill ${b.tone}`} title={b.label}>{c.engagement_rate}%</span> : none(NOIG); } },
+    { key: "likes", label: "Avg likes", num: true, render: (c) => num(c.avg_likes, NOIG) },
+    { key: "rate", label: by("rate", "Reel rate", "↑"), num: true, render: (c) => (c.rate_reel ? inrFull(c.rate_reel) : none("No rate saved yet")) },
+    { key: "cpv", label: <span title="Reel rate divided by average views">Cost per view</span>, num: true, render: (c) => (c.rate_reel && viewsOf(c) ? `₹${(c.rate_reel / viewsOf(c)).toFixed(2)}` : none("Needs a reel rate and average views")) },
+    { key: "comments", label: "Avg comments", num: true, render: (c) => num(c.avg_comments, NOIG) },
+    { key: "week", label: "Posts a week", num: true, render: (c) => mtOf(c).per_week ?? none(NOIG) },
+    { key: "talent", label: "Niche", render: (c) => { const l = (c.niche || c.skills || "").split(",").map((x) => x.trim()).filter(Boolean); return l.length ? <span className="cx-nw" title={l.join(", ")}>{c.niche ? nicheLabel(l[0]) : l[0]}{l.length > 1 ? ` +${l.length - 1}` : ""}</span> : none("Not filled in"); } },
+    { key: "city", label: "City", render: (c) => c.city || none("Not filled in") },
+    { key: "language", label: "Language", render: (c) => (c.language ? <span className="cx-nw" title={c.language}>{c.language}</span> : none("Not filled in")) },
+    { key: "platforms", label: "Also on", render: (c) => (pf[c.id]?.length ? <span className="cx-nw">{pf[c.id].map((p) => `${PLATFORM_LABEL[p.platform]}${p.followers != null ? ` ${compact(p.followers)}` : ""}`).join(", ")}</span> : none("Only one platform saved")) },
+    { key: "audience", label: "Audience", render: (c) => audienceSummary(c) || none("The creator adds this") },
+    { key: "quality", label: by("quality", "Quality"), num: true, render: (c) => c.quality_score ?? none("Not reviewed yet") },
     { key: "status", label: "Status", render: (c) => <Pill>{creatorStatusLabel(c.status)}</Pill> },
+    { key: "synced", label: "Numbers from", render: (c) => (c.last_synced_at ? <span title="Last checked with Instagram">{new Date(c.last_synced_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}</span> : <span className="cx-dim" title="Typed in or from a sheet, not checked with Instagram">Sheet</span>) },
   ];
-  // A column where nobody on this page has a value is only noise, so it is left out until there is something to show.
-  const has = { talent: (c) => c.niche || c.skills || pf[c.id]?.length || audienceSummary(c), city: (c) => c.city, views: (c) => c.avg_views > 0, er: (c) => c.engagement_rate != null, quality: (c) => c.quality_score != null, rate: (c) => c.rate_reel, status: (c) => (c.status || "new") !== "new" };
-  const shownCols = columns.filter((c) => !has[c.key] || pg.rows.some(has[c.key]));
+  // The main numbers always have a column, so it is clear what is still missing. The extra ones wait until someone on the page has them.
+  const has = { talent: (c) => c.niche || c.skills, comments: (c) => c.avg_comments != null, week: (c) => mtOf(c).per_week != null, language: (c) => c.language, platforms: (c) => pf[c.id]?.length, audience: (c) => audienceSummary(c), quality: (c) => c.quality_score != null };
+  const extras = ["comments", "week", "language", "platforms", "audience", "quality"];
+  const shownCols = columns.filter((c) => !extras.includes(c.key) || pg.rows.some(has[c.key]));
+  const noViews = !ig && pg.rows.length > 0 && !pg.rows.some((c) => viewsOf(c) || c.engagement_rate != null);
   const activeFilters = [fields.talent, fields.name, fields.city, fields.language, fields.followers, q, fGender, u.er, fViews, fClear, fStatus, fAud, fACity, fAge, fLike, fNet].filter(Boolean).length + (fPf.length ? 1 : 0);
   const moreOpen = Boolean(fGender || u.er || fViews || fClear || fStatus || fAud || fACity || fAge || fPf.length || fLike || fNet);
 
   return (
     <TeamShell active="finder" email={me.email} role={me.role}>
       <PageHeader
-        crumbs={[{ label: "Creator tools" }, { label: "Influencer finder" }]}
         actions={<a className="btn-foil" href="#add">+ Add creators</a>}
-        eyebrow="Creator tools · Finder"
-        title="Find the <b>right creator</b>."
-        sub="Search Colatch's own creator database by talent, niche, city, language and size. Look up any public Instagram creator or business account by handle and save it here with live numbers."
+        title="Creators"
+        sub="Everyone in Colatch's database. Search, compare, contact them or add them to a campaign shortlist."
       />
 
       {dbErr && <div style={{ marginBottom: 16 }}><InlineState kind="error" label="Database not reachable.">{dbErr}</InlineState></div>}
@@ -320,15 +342,16 @@ export default async function Page({ searchParams }) {
       <VoiceAsk action="/team/creators" label="Say or type who you need" button="Search"
         placeholder="Fitness guys in Mumbai, Hindi, 50k to 2 lakh" defaultValue={typeof u.said === "string" ? u.said : ""} />
       {!filtered && !seed && (
-        <div className="cx-ask-chips" aria-label="Example searches">
+        <div className="cx-ask-chips cx-ask-eg" aria-label="Example searches">
           {["dancers in Delhi, Punjabi", "food bloggers Bengaluru under 1 lakh", "Mumbai ke fitness wale 50k se 2 lakh", "micro tech reviewers"].map((x) => (
             <a key={x} href={`/team/creators?ask=${encodeURIComponent(x)}`}>{x}</a>
           ))}
         </div>
       )}
 
-      <Section id="finder" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${rows.length} matching creators` : `${Number(total).toLocaleString("en-IN")} creators in the database`}
-        sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "You can page through the first 200 here. Search or filter to reach the rest." : "Filter by talent, niche, city, language, size, audience and platforms."}>
+      <Section id="finder" className="cx-crsec" title={seed ? `${rows.length} creators like @${seed.handle}` : filtered ? `${(ai ? matched : pg.total).toLocaleString("en-IN")} matching ${(ai ? matched : pg.total) === 1 ? "creator" : "creators"}` : `${Number(total).toLocaleString("en-IN")} creators in the database`}
+        sub={seed ? <>Ranked by shared talent and niche, size, city, languages, engagement, audience and platforms. <a className="link" href={`/team/creators/${seed.id}`}>Open @{seed.handle}</a></> : rows.length === 200 ? "The 200 best matches. Add a filter to narrow them down." : "Tap a heading to sort. Tap a name to open the full profile."}>
+        {!seed && <div className="cx-crview"><FilterChips name="view" label="View" current={asTable ? "table" : "cards"} hrefFor={viewHref} options={[{ value: "table", label: "Table" }, { value: "cards", label: "Cards" }]} /></div>}
         <details className="cx-filters-fold cx-filters-btn" open={filtered && !saidAsk && !rows.length}>
         <summary>Filters{activeFilters ? <b>{activeFilters}</b> : null}</summary>
         <form className="panel filters" method="get">
@@ -379,9 +402,8 @@ export default async function Page({ searchParams }) {
         )}
 
         {fLike && !seed && !dbErr && <div className="note bad tr-gap">No creator @{fLike} in the database yet. Look them up on Instagram above, then search again.</div>}
-        {!seed && <div className="tr-gap"><FilterBar label="Sort creators">
+        {!seed && !asTable && <div className="tr-gap"><FilterBar label="Sort creators">
           <FilterChips name="sort" label="Sort by" current={sort} hrefFor={sortHref} options={SORTS.map(([value, label]) => ({ value, label }))} />
-          <FilterChips name="view" label="View" current={asTable ? "table" : "cards"} hrefFor={viewHref} options={[{ value: "cards", label: "Cards" }, { value: "table", label: "Table" }]} />
         </FilterBar></div>}
         {targets.length > 0 && (pg.rows.length > 0 || maybe.length > 0) && (
           <form id="bulk-shortlist" action={shortlistSelected} className="cx-bulk">
@@ -406,10 +428,11 @@ export default async function Page({ searchParams }) {
               {(facts.length > 0 || (ai && c._why)) && <p className="cx-person__m">{[...facts, ai && c._why && `Matched: ${c._why}`].filter(Boolean).join(" · ")}</p>}
             </li>);
         })}</ul>}
-        {(asTable || seed || !pg.rows.length) && <DataTable caption="Creators" columns={shownCols} rows={pg.rows} rowHref={(c) => `/team/creators/${c.id}`} scroll
+        {(asTable || seed || !pg.rows.length) && <DataTable label="Creators" columns={shownCols} rows={pg.rows} scroll stack={false} className="cx-crwrap"
           empty={{ title: filtered ? "No creator matches these filters." : "No creators yet.", body: filtered ? "Loosen a filter, or let the agent find new creators online for this search." : "Import your existing sheet below, add creators by hand, find new ones online, or share the creator sign-up page so they join themselves.", action: filtered
             ? <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm plum" href={`/team/discovery?brief=${encodeURIComponent(discoverBrief)}`}>Discover new creators</a><a className="btn sm" href="/team/creators">Clear the filters</a></span>
             : <span className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}><a className="btn sm" href="#add">Add creators</a><a className="btn sm plum" href="/team/discovery">Discover creators</a></span> }} />}
+        {asTable && noViews && <p className="hint" style={{ margin: "10px 2px 0" }}>Views, engagement and likes are blank because the imported sheet had only followers. They fill in once Instagram is connected.</p>}
         {maybe.length > 0 && <><h3 className="cx-soch">Might also fit</h3><p className="hint" style={{ margin: "0 0 12px" }}>The talent matches, but some details aren't filled in yet. Open the profile to check.</p>
           <ul className="cx-people" aria-label="Creators who might fit">{maybe.map((c) => <li key={c.id} className="cx-person">
             {targets.length > 0 && <label className="cx-pick" title="Tick to add to a campaign shortlist"><input type="checkbox" name="ids" value={c.id} form="bulk-shortlist" aria-label={`Pick ${c.name || c.handle}`} /></label>}
@@ -430,8 +453,8 @@ export default async function Page({ searchParams }) {
       <Grid aside={
         <AsideCard eyebrow="Insight" title={seed ? `Creators like <b>@${seed.handle}</b>` : filtered ? "This search by size" : "The database by size"}
           foot={filtered ? <a href="/team/creators">Clear the search</a> : <a href="#add">Import a sheet</a>}>
-          {tierParts.length ? <Split label={dbTiers ? "Every creator in the database by tier" : "Creators in this list by tier"} parts={tierParts} /> : <p className="small">No creators in this list yet.</p>}
-          <p className="small">{dbTiers ? `All ${tierTotal.toLocaleString("en-IN")} creators in the database.` : rows.length === 200 ? "The first 200 by the current sort." : `All ${rows.length.toLocaleString("en-IN")} in this list.`} Tiers follow followers: Nano under 10K, Micro to 1L, Mid to 5L, Macro to 10L, Mega above.</p>
+          {tierParts.length ? <Split label={dbTiers && !filtered ? "Every creator in the database by tier" : "Creators in this list by tier"} parts={tierParts} /> : <p className="small">No creators in this list yet.</p>}
+          <p className="small">{dbTiers && !filtered ? `All ${tierTotal.toLocaleString("en-IN")} creators in the database.` : rows.length === 200 ? "The first 200 by the current sort." : `All ${pg.total.toLocaleString("en-IN")} in this list.`} Tiers follow followers: Nano under 10K, Micro to 1L, Mid to 5L, Macro to 10L, Mega above.</p>
         </AsideCard>
       }>
         {photos && (photos.due > 0 || photos.have > 0) && <Section id="photos" title="Instagram photos" sub={`${photos.have.toLocaleString("en-IN")} with a photo, ${photos.due.toLocaleString("en-IN")} still to fetch${photos.missing ? `, ${photos.missing.toLocaleString("en-IN")} private or personal` : ""}.`}>
