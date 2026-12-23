@@ -15,7 +15,7 @@
   --gold:#B8862A;--gold-2:#E8B84B;--gold-tint:#FBF4E2;--gold-ink:#805A12;--gold-text:#7A5512;
   --gold-foil:linear-gradient(135deg,#C8962E,#F2D163);
   --pill-plum-bg:#EEE9F6;--pill-plum:#5B3E8A;--pill-orange-bg:#FFF1E5;--pill-orange:#9C4614;--pill-blue-bg:#EAF3FF;--pill-blue:#2F5FA5;
-  --tick:#3B82F6;--dot:#E5484D;
+  --tick:#2563EB;--dot:#E5484D;
   --bad:#B3261E;--bad-tint:#FBEAE8;
   --bar:#D7D7DC;--bar-hi:#1F1524;--bar-soft:#ECECEF;--grid:#F0F0F2;
   --sh-pop:0 12px 32px rgba(0,0,0,.14);
@@ -769,3 +769,8 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 /* A button that can't be pressed looks like it, also inside a locked form */
 .net .cx :is(.btn,.btn-foil,.cx-btn):disabled{background:var(--sunk);border:1px dashed var(--line-3);color:var(--ink-3);opacity:1;cursor:not-allowed;box-shadow:none}
 .net .cx .fld textarea{padding:10px 12px;line-height:1.5}
+.net .cx .adm-hbar__sep{color:var(--ink-4)}
+:root[data-theme="dark"] .cx{--gold-deep:#E8B84B}
+:root[data-theme="dark"] .cx .ava{color:#1F1524!important}
+/* Thumb-sized buttons on phones */
+@media (max-width:640px){.net .cx :is(.btn.sm,.cx-btn.sm){min-height:40px;padding-inline:14px}}

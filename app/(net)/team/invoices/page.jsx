@@ -11,7 +11,7 @@ export const metadata = { title: "Invoices", robots: { index: false, follow: fal
 export const dynamic = "force-dynamic";
 
 export default async function Page() {
-  const me = await requireTeam("finance", "/team/invoices");
+  const me = await requireTeam("finance");
   const rows = (await env.DB.prepare("SELECT id, number, token, deal_id, buyer, taxable_paise, cgst_paise, sgst_paise, igst_paise, total_paise, status, issued_at FROM invoices ORDER BY issued_at DESC LIMIT 300").all().catch(() => ({ results: [] }))).results ?? [];
   const live = rows.filter((r) => r.status === "issued");
   const sum = (k) => live.reduce((t, r) => t + Number(r[k] || 0), 0);
