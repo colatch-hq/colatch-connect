@@ -9,7 +9,7 @@ const dayTime = (t) => stamp(t);
 import Flash, { flashUrl } from "../../_ui/flash";
 import { env } from "@/lib/net/env";
 import { revokeSessions } from "@/lib/net/creatorAuth";
-import { audit, can, createResetToken, isEmail, ROLES, ROLE_LABEL, RESET_HOURS } from "@/lib/net/security";
+import { audit, can, createResetToken, isEmail, ROLES, ROLE_LABEL, RESET_HOURS, INVITE_DAYS } from "@/lib/net/security";
 import { notify, emailConfig } from "@/lib/net/notify";
 import { requireTeam } from "../_guard";
 import { requestBase } from "../../reset/_lib";
@@ -31,7 +31,7 @@ async function activeOwners(exceptId) {
  * cookie only this browser can read, and shown once on this page so the person adding can pass it on.
  */
 async function sendLink(me, target, template) {
-  const token = await createResetToken("team", target.id, me.id);
+  const token = await createResetToken("team", target.id, me.id, template === "team_invite" ? INVITE_DAYS * 24 : RESET_HOURS);
   const link = `${requestBase()}/reset/${token}`;
   const status = await notify({
     template, to: target.email, toKind: "team", toId: target.id,
@@ -39,7 +39,7 @@ async function sendLink(me, target, template) {
     dedupeKey: `${template}:${target.id}:${Date.now()}`, secret: { link },
   });
   if (status !== "sent") {
-    cookies().set(LINK_COOKIE, JSON.stringify({ email: target.email, link, status }), { httpOnly: true, secure: true, sameSite: "strict", path: BACK, maxAge: 900 });
+    cookies().set(LINK_COOKIE, JSON.stringify({ email: target.email, link, status, invite: template === "team_invite" }), { httpOnly: true, secure: true, sameSite: "strict", path: BACK, maxAge: 900 });
   }
   return status;
 }
@@ -173,7 +173,7 @@ export default async function Page({ searchParams }) {
       {shown?.link && (
         <Card tone="gold" className="pf-secret" label={`Link for ${shown.email}`}>
           <h2 style={{ marginTop: 0 }}>Link for {shown.email}</h2>
-          <p className="muted" style={{ margin: "-4px 0 10px" }}>{shown.status === "not_configured" ? "Email is not set up, copy this link and send it yourself" : "The email did not go out, copy this link and send it yourself"} (WhatsApp or a direct message). It works once and expires in {RESET_HOURS} hours. Don't post it in a group.</p>
+          <p className="muted" style={{ margin: "-4px 0 10px" }}>{shown.status === "not_configured" ? "Email is not set up, copy this link and send it yourself" : "The email did not go out, copy this link and send it yourself"} (WhatsApp or a direct message). It works once and expires in {shown.invite ? `${INVITE_DAYS} days` : `${RESET_HOURS} hours`}. Don't post it in a group.</p>
           <input readOnly value={shown.link} aria-label={`Set-password link for ${shown.email}`} style={{ width: "100%", fontFamily: "monospace", fontSize: 13 }} data-testid="invite-link" />
           <form action={dismissLink} style={{ marginTop: 10 }}><button className="btn sm">I've sent it, hide the link</button></form>
         </Card>
