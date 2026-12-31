@@ -274,6 +274,7 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .cx-auth__stats dt{font-size:12px;color:var(--ink-4);order:2}
 .cx-auth__stats dd{margin:0 0 2px;font-size:22px;font-weight:600;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
 .cx-auth__col{display:flex;flex-direction:column;padding:24px clamp(20px,4vw,56px) 40px;background:var(--bg)}
+.cx-auth__top nav{display:flex;gap:4px;margin:0 auto 0 -10px}.cx-auth__top nav a{padding:8px 10px;color:var(--ink-3);font-weight:500}.cx-auth__top nav a:hover{color:var(--ink);text-decoration:underline}
 .cx-auth__top{display:flex;justify-content:flex-end;gap:16px;align-items:center;font-size:13px;color:var(--ink-4);min-height:40px;flex-wrap:wrap}
 .cx-auth__form{width:100%;max-width:440px;margin:auto;padding:32px 0}
 .cx-auth__intro{margin-bottom:24px}
@@ -485,8 +486,12 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 @media (max-width:760px){.cx-door{place-items:start}.cx-door__grid{grid-template-columns:minmax(0,1fr)}}
 
 /* ------------------------------------------------------------------ public frame (logged-out pages) */
+/* Logged-out pages use the brand plum for main buttons. */
+:root:not([data-theme="dark"]) .cx-pub,:root:not([data-theme="dark"]) .cx-auth,:root:not([data-theme="dark"]) .cx-door{--accent:#543661;--accent-2:#2E1B36}
 .cx-pub{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
 .cx-pubin{max-width:1180px;margin:0 auto;width:100%;padding:0 24px;display:flex;align-items:center;gap:16px}
+/* Plum band shared by the public header and the sign-in panel (same plum as lib/site). */
+.cx-pubtop,.cx-auth__panel,:root[data-theme="dark"] .cx .cx-pubtop,:root[data-theme="dark"] .cx-auth__panel{--paper:#2E1B36;--bg:#3A2344;--surface:#2E1B36;--hover:#472B53;--active:#472B53;--ink:#FFFFFF;--ink-2:#FFFFFF;--ink-3:#D8CCDD;--ink-4:#CDBFD5;--line:#472B53;--line-3:#6A4A78;--accent:#FFFFFF;--accent-2:#EFE9F1;--accent-fg:#2E1B36;color:#fff}
 .cx-pubtop{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--line)}
 .cx-pubtop .cx-pubin{height:56px}
 .cx-pubtop .cx-brand{padding:0}
@@ -502,7 +507,7 @@ a.cx-li:hover .cx-who-cell b,a.cx-li:hover .cx-grow b{color:var(--link)}
 .cx-pubfoot a:hover{color:var(--ink)}
 @media (max-width:760px){
   .cx-pubin{padding:0 12px;gap:8px}
-  .cx-pubnav a:not([href="/login"]){display:none}
+  .cx-pubnav a:not([href$="/login"]),.cx-pubtop .cx-prod{display:none}
   .cx-pubcta{padding:0 10px}
 }
 

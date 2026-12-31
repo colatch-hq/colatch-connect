@@ -15,6 +15,7 @@ export type Template =
   | 'draft_approved' | 'post_live' | 'payout_eligible' | 'payout_sent' | 'brand_payment_recorded'
   | 'referral_earned' | 'password_reset' | 'team_invite' | 'account_alert'
   | 'verify_email' | 'brand_welcome' | 'new_brand' | 'dispute_opened' | 'dispute_resolved'
+  | 'contact_message'
   // Scheduled reminders (lib/net/jobs.ts)
   | 'reminder_brand_unpaid' | 'reminder_brand_unpaid_team' | 'reminder_draft_due' | 'reminder_post_due' | 'reminder_payout_stuck'
   | 'usage_expiring' | 'usage_expired'
@@ -55,6 +56,7 @@ export function render(t: Template, p: Record<string, any>): Rendered {
     case 'new_brand': return { subject: `New brand account: ${p.company || p.email}`, text: `${p.name || ''} (${p.email}) created a brand account${p.company ? ` for ${p.company}` : ''}.\n\nVerify the brand: ${u('/team/brands')}` };
     case 'dispute_opened': return { subject: `Dispute raised: ${p.title}`, text: `${p.by} raised a dispute on "${p.title}": ${p.reason}\n\n${p.detail || ''}\n\nReview it: ${u('/team/disputes')}` };
     case 'dispute_resolved': return { subject: `Dispute ${p.outcome}: ${p.title}`, text: `Hi ${p.name || 'there'},\n\nThe Colatch team ${p.outcome} the dispute on "${p.title}".\n\n${p.resolution || ''}${sign}` };
+    case 'contact_message': return { subject: `Website message from ${String(p.name || 'someone').replace(/[\r\n]+/g, ' ')}`, text: `${p.who}\nName: ${p.name}\nEmail: ${p.email}\nPhone: ${p.phone || '-'}\n\n${p.message}\n\nReply to ${p.email}. Sent from the contact page.` };
     case 'account_alert': return { subject: p.subject || 'Colatch account alert', text: `${p.text || ''}${sign}` };
     // Scheduled reminders (lib/net/jobs.ts). Each is sent once per deal and date.
     case 'reminder_brand_unpaid': return { subject: `Payment pending: ${p.title}`, text: `Hi ${p.name || 'there'},\n\nThe creator accepted the terms for "${p.title}" ${p.days} day${Number(p.days) === 1 ? '' : 's'} ago. Work starts once your payment is received, so the post date doesn't slip.\n\nPayment details and your campaign: ${u(`/shortlist/${p.token}`)}\n\nAlready paid? Reply with the bank reference (UTR) and we'll match it.${sign}` };
