@@ -5,7 +5,7 @@ export default function NotFound() {
         <div className="eyebrow">404</div>
         <h2>This page isn’t <span className="light">on the roster.</span></h2>
         <p>The link may be old or mistyped.</p>
-        <div style={{ marginTop: 24 }}><a className="btn btn-gold" href="/">Find the face your brand deserves</a></div>
+        <div style={{ marginTop: 24 }}><a className="btn btn-gold" href="/">Go to the homepage</a></div>
       </div></div></section>
     </div>
   );

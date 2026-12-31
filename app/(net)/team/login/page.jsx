@@ -33,7 +33,7 @@ export default async function Page({ searchParams }) {
   return (
     <main id="main" tabIndex={-1} className="ui-flush">
       <SplitAuth role="team" switcher
-        top={<a href="/">colatch.com</a>}
+        top={<a href="/">Homepage</a>}
         panel={{
             eyebrow: "Colatch Connect · Team desk",
             title: "Every brief, deal and <em>rupee</em> on one desk.",

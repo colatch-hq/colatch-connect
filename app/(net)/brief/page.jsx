@@ -170,6 +170,8 @@ export default async function Page({ searchParams }) {
   const err = sp.err ? String(sp.err) : "";
   let v = {};
   if (err) { try { v = JSON.parse(cookies().get(DRAFT)?.value || "{}"); } catch {} }
+  // From the homepage: the sentence typed there opens the brief already written.
+  if (!done && !err && typeof sp.need === "string" && sp.need.trim()) v = { raw: sp.need.trim().slice(0, 600) };
   // "Book again" from a brand's own campaign page. Only the private link token opens the old brief;
   // a slug is public, so it must never be enough to read someone else's brief.
   const againToken = String(sp.again || "");
