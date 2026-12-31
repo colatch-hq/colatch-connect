@@ -50,7 +50,7 @@ export default async function Page({ searchParams }) {
   const matching = where ? counts[status] || 0 : total;
   const pages = Math.max(1, Math.ceil(matching / PER_PAGE));
   const page = Math.min(pageOf(searchParams), pages);
-  const q = env.DB.prepare(`SELECT id, channel, to_kind, to_address, template, status, attempts, last_error, created_at, sent_at FROM notifications ${where} ORDER BY id DESC LIMIT ${PER_PAGE} OFFSET ${(page - 1) * PER_PAGE}`);
+  const q = env.DB.prepare(`SELECT id, channel, to_kind, to_address, template, status, attempts, last_error, created_at, sent_at, CASE WHEN template = 'contact_message' THEN payload END AS contact FROM notifications ${where} ORDER BY id DESC LIMIT ${PER_PAGE} OFFSET ${(page - 1) * PER_PAGE}`);
   const rows = ((where ? await q.bind(status).all() : await q.all()).results) || [];
   const mail = emailConfig();
   const mayRetry = can(me.role, "team");
@@ -124,7 +124,7 @@ export default async function Page({ searchParams }) {
               options={[{ value: "", label: "All", count: total }, ...Object.keys(LABEL).map((s) => ({ value: s, label: LABEL[s], count: counts[s] || 0 }))]} />
           </FilterBar>
           <DataTable caption="Email outbox" rows={rows} columns={[
-            { key: "msg", label: "Message", render: (n) => <Cell title={sentence(n.template.replace(/_/g, " "))} sub={<span className="adm-dim">{n.to_address || "no address"} · {n.to_kind} · {n.channel}</span>} /> },
+            { key: "msg", label: "Message", render: (n) => <Cell title={sentence(n.template.replace(/_/g, " "))} sub={<><span className="adm-dim">{n.to_address || "no address"} · {n.to_kind} · {n.channel}</span>{n.contact && <ContactNote p={typeof n.contact === "string" ? JSON.parse(n.contact) : n.contact} />}</>} /> },
             { key: "at", label: "Created", render: (n) => <span className="adm-dim adm-nowrap">{when(n.created_at)}</span> },
             { key: "status", label: "Status", primary: true, render: (n) => (
               <span className="adm-nstat adm-nstat--row">
@@ -142,5 +142,16 @@ export default async function Page({ searchParams }) {
         </Section>
       </Grid>
     </TeamShell>
+  );
+}
+
+/** A message from the public contact page, readable here even when email is down. */
+function ContactNote({ p }) {
+  return (
+    <details>
+      <summary style={{ cursor: "pointer" }}>{p.name}, {String(p.who || "").toLowerCase()}</summary>
+      <span style={{ display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginTop: 6 }}>{p.message}</span>
+      <span className="adm-dim" style={{ display: "block", marginTop: 6 }}><a className="link" href={`mailto:${p.email}`}>{p.email}</a>{p.phone ? ` · ${p.phone}` : ""}</span>
+    </details>
   );
 }

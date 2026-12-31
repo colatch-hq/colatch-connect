@@ -10,8 +10,8 @@ export default function PublicFrame({ mode = "creator", path = "", hero = null, 
   const isClient = mode === "client";
   const on = (p) => (path === p || path.startsWith(p + "/") ? "page" : undefined);
   const links = isClient
-    ? [["/pitches", "Creator ideas"], ["/faq", "How it works"], ["/join", "I'm a creator"], ["/login", "Log in"]]
-    : [["/brief", "For brands"], ["/faq", "How it works"], ["/login", "Log in"]];
+    ? [["/pitches", "Creator ideas"], ["/faq", "How it works"], ["/join", "I'm a creator"], ["/about", "About"], ["/contact", "Contact"], ["/brand/login", "Brand login"]]
+    : [["/brief", "For brands"], ["/faq", "How it works"], ["/about", "About"], ["/contact", "Contact"], ["/creator/login", "Creator login"]];
   const cta = isClient ? ["/brief", "Post a brief"] : ["/join", "Join free"];
   return (
     <div className="cx cx-pub">
@@ -19,9 +19,8 @@ export default function PublicFrame({ mode = "creator", path = "", hero = null, 
       <a className="cx-skip" href="#main">Skip to content</a>
       <header className="cx-pubtop">
         <div className="cx-pubin">
-          <a className="cx-brand" href={isClient ? "/brief" : "/join"} aria-label={isClient ? "Colatch for brands" : "Colatch for creators"}>
-            <img className="cx-light" src="/img/colatch-lockup-nodesc.svg" alt="Colatch" width="96" height="30" />
-            <img className="cx-dark" src="/img/colatch-lockup-reversed.svg" alt="" width="118" height="37" />
+          <a className="cx-brand" href="/" aria-label="Colatch home">
+            <img src="/img/colatch-lockup-reversed.svg" alt="Colatch" width="118" height="37" />
             <span className="cx-prod">{isClient ? "For brands" : "Creators"}</span>
           </a>
           <nav className="cx-pubnav" aria-label="Main">
@@ -38,7 +37,7 @@ export default function PublicFrame({ mode = "creator", path = "", hero = null, 
       <footer className="cx-pubfoot">
         <div className="cx-pubin">
           <span>Colatch · Celebrity &amp; Influencer Marketing · India</span>
-          <span><a href="/faq">FAQ</a> · <a href="/remove">Remove my data</a> · marketing@colatch.com · <a href="https://colatch.com">colatch.com</a></span>
+          <span><a href="/about">About</a> · <a href="/contact">Contact</a> · <a href="/faq">FAQ</a> · <a href="/remove">Remove my data</a> · marketing@colatch.com · <a href="https://colatch.com">colatch.com</a></span>
         </div>
       </footer>
     </div>

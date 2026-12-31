@@ -1,4 +1,4 @@
-// The v29 sign-in layout: a light Colatch panel on the left (lockup, eyebrow, big light headline with a plum
+// The v29 sign-in layout: a plum Colatch panel on the left (lockup, eyebrow, big light headline with a plum
 // phrase, lede, pull-quote, two stats) and the form column on the right. On phones the panel shrinks to a
 // compact band on top (lockup, headline) and the form follows.
 // Any existing <form> (including `form.panel.pad` with `.fld` fields and a `.btn-foil` button) works unchanged
@@ -23,7 +23,7 @@ export default function SplitAuth({ panel = {}, intro, top, role, switcher = fal
       <aside className="cx-auth__panel" aria-label="About Colatch">
         <div>
           <a className="cx-auth__logo" href="/" aria-label="Colatch">
-            <img src="/img/colatch-lockup.svg" alt="Colatch" width="190" height="60" />
+            <img src="/img/colatch-lockup-reversed.svg" alt="Colatch" width="190" height="60" />
             <span>Connect{role && <small>{PRODUCT[role]}</small>}</span>
           </a>
           {panel.eyebrow && <p className="cx-eb" style={{ marginTop: 36 }}>{panel.eyebrow}</p>}
@@ -52,7 +52,7 @@ export default function SplitAuth({ panel = {}, intro, top, role, switcher = fal
         )}
       </aside>
       <section className="cx-auth__col" aria-labelledby={intro?.title ? "ui-auth-h" : undefined}>
-        <div className="cx-auth__top">{top}</div>
+        <div className="cx-auth__top"><nav aria-label="Colatch"><a href="/">Home</a><a href="/about">About</a><a href="/contact">Contact</a></nav><span>{top}</span></div>
         <div className="cx-auth__form">
           {intro && (
             <div className="cx-auth__intro">

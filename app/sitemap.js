@@ -8,6 +8,8 @@ export default async function sitemap() {
   const page = (path, priority, changeFrequency = "weekly", lastModified) => ({ url: base + path, priority, changeFrequency, ...(lastModified ? { lastModified } : {}) });
   const out = [
     page("/", 1, "daily"),
+    page("/about", 0.7, "monthly"),
+    page("/contact", 0.7, "monthly"),
     page("/brief", 0.9),
     page("/join", 0.9),
     page("/pitches", 0.7, "daily"),

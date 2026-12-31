@@ -21,8 +21,8 @@ module.exports = {
   async headers() {
     return [
       { source: "/(.*)", headers: security },
-      // Homepage photos and fonts: cached for 30 days. Rename a file when it changes.
-      { source: "/home/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=86400" }] },
+      // Public-page photos and fonts: cached for 30 days. Rename a file when it changes.
+      { source: "/site/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=86400" }] },
       { source: "/api/:path((?!roster).*)", headers: [{ key: "Cache-Control", value: "no-store" }] },
     ];
   },
