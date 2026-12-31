@@ -39,7 +39,7 @@ export default async function ConnectHome() {
             </section>
           ))}
         </div>
-        <p className="cx-small cx-muted">Looking for a celebrity face instead? <a className="cx-link" href="/">Back to colatch.com</a></p>
+        <p className="cx-small cx-muted">Looking for a celebrity instead? <a className="cx-link" href="https://colatch.com">Visit colatch.com</a></p>
       </main>
     </div>
   );

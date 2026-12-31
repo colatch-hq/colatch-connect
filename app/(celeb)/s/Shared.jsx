@@ -23,7 +23,7 @@ export default function Shared({ brand, category, items, valid, id }) {
       <div className="ground" /><div className="grain" />
       <div className="wrap">
         <nav className="nav"><a className="logo" href="/" aria-label="Colatch — home"><img src="https://colatch.com/colatch-logo-white.svg" alt="Colatch" /></a>
-          <div className="navr"><a className="btn btn-line btn-sm" href="/">Make your own shortlist</a></div></nav>
+          <div className="navr"><a className="btn btn-line btn-sm" href="/celebrities">Make your own shortlist</a></div></nav>
         {!valid ? (
           <section className="results"><div className="rhead"><div><div className="eyebrow">Shortlist</div><h2>This link is <span className="light">incomplete.</span></h2>
             <p>Ask whoever sent it to copy the full link again, or start a new search.</p></div></div></section>
