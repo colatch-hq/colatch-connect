@@ -221,7 +221,7 @@ export function plan(step: Step, d: any, input: Input, now = new Date()): Effect
   throw new FlowError('Unknown step.', 'invalid_input');
 }
 
-const NOTIFY_ON: Partial<Record<Step, true>> = { submit_draft: true, request_changes: true, approve_draft: true, auto_approve: true, submit_live_link: true, verify_live: true, record_payout: true, record_funding: true };
+const NOTIFY_ON: Partial<Record<Step, true>> = { submit_draft: true, request_changes: true, approve_draft: true, auto_approve: true, submit_live_link: true, verify_live: true, record_payout: true, record_funding: true, accept_terms: true, cancel: true, record_refund: true };
 
 /**
  * Apply one step to a deal. Returns the updated deal. Throws FlowError with a message a person can act on.
@@ -292,6 +292,7 @@ async function notifyFor(step: Step, d: any, input: Input) {
       await notify({ template: 'post_live', to: teamInbox(), toKind: 'team', payload: { ...base, postUrl: d.post_url }, dedupeKey: key('live_link') });
       break;
     case 'verify_live':
+      if (k?.client_email) await notify({ template: 'post_live_brand', to: k.client_email, toKind: 'brand', payload: { ...base, name: k.client_name, postUrl: d.post_url, token: k.share_token }, dedupeKey: `live_brand:${d.id}` });
       await notify({ template: 'payout_eligible', to: teamInbox(), toKind: 'team', payload: { ...base, amount: inr(Number(d.fee || 0)) }, dedupeKey: `eligible:${d.id}` });
       break;
     case 'record_payout':
@@ -299,6 +300,25 @@ async function notifyFor(step: Step, d: any, input: Input) {
       break;
     case 'record_funding':
       if (k?.client_email) await notify({ template: 'brand_payment_recorded', to: k.client_email, toKind: 'brand', payload: { ...base, name: k.client_name, amount: formatPaise(toPaise(input.amount)), utr: input.reference, token: k.share_token }, dedupeKey: `funded:${d.id}` });
+      if (c?.email) await notify({ template: 'work_can_start', to: c.email, toKind: 'creator', toId: d.creator_id, payload: base, dedupeKey: `can_start:${d.id}` });
+      break;
+    case 'accept_terms': {
+      // Usually unpaid at this point. If the payment came first, nobody has to be asked for it.
+      if (d.pay_status !== 'unfunded') break;
+      const { priceDeal } = await import('./pricing');
+      const kk = d.campaign_id ? await env.DB.prepare('SELECT id, client_email, rush FROM campaigns WHERE id = ?').bind(d.campaign_id).first() : {};
+      const price = Number(d.fee) > 0 ? await priceDeal(env, d, kk || {}).catch(() => null) : null;
+      await notify({ template: 'terms_accepted_team', to: teamInbox(), toKind: 'team', payload: { ...base, total: price ? inr(price.total) : null }, dedupeKey: key('accepted_team') });
+      if (k?.client_email) await notify({ template: 'terms_accepted', to: k.client_email, toKind: 'brand', payload: { ...base, name: k.client_name, token: k.share_token }, dedupeKey: key('accepted_brand') });
+      break;
+    }
+    case 'cancel':
+      // The team's written reason stays internal; it is never put in an email.
+      if (c?.email) await notify({ template: 'deal_cancelled', to: c.email, toKind: 'creator', toId: d.creator_id, payload: base, dedupeKey: `cancelled_creator:${d.id}` });
+      if (k?.client_email) await notify({ template: 'deal_cancelled', to: k.client_email, toKind: 'brand', payload: { ...base, name: k.client_name, token: k.share_token, forBrand: true, refundDue: d.pay_status === 'funded' }, dedupeKey: `cancelled_brand:${d.id}` });
+      break;
+    case 'record_refund':
+      if (k?.client_email) await notify({ template: 'refund_sent', to: k.client_email, toKind: 'brand', payload: { ...base, name: k.client_name, amount: formatPaise(toPaise(input.amount)), utr: String(input.utr || '').trim().toUpperCase() }, dedupeKey: `refunded:${d.id}` });
       break;
   }
 }
