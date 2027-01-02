@@ -79,6 +79,18 @@ async function handle(fd, forced) {
     } else if (action === "share") {
       await env.DB.prepare("UPDATE campaigns SET share_token=COALESCE(share_token, ?) WHERE id=?").bind(newToken() + newToken(), id).run();
       msg = "Client shortlist link ready. Copy it below and send it to the client.";
+    } else if (action === "ready") {
+      // The team decides when the shortlist is complete, then tells the client once. Sent again only if the number of creators changes.
+      await env.DB.prepare("UPDATE campaigns SET share_token=COALESCE(share_token, ?) WHERE id=?").bind(newToken() + newToken(), id).run();
+      const k = await env.DB.prepare("SELECT title, client_name, client_email, share_token FROM campaigns WHERE id=?").bind(id).first();
+      const n = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM campaign_applications a WHERE a.campaign_id=? AND a.status IN ('shortlisted','accepted') AND a.client_decision IS NULL AND NOT EXISTS (SELECT 1 FROM creator_deals d WHERE d.application_id = a.id)").bind(id).first())?.n || 0);
+      if (!n) return back(id, "err", "Shortlist at least one creator the client hasn't decided on yet.");
+      if (!k?.client_email) return back(id, "err", "This campaign has no client email. Copy the link and send it yourself.");
+      const sent = await notify({ template: "shortlist_ready", to: k.client_email, toKind: "brand", payload: { name: k.client_name, title: k.title, count: n, token: k.share_token }, dedupeKey: `shortlist_ready:${id}:${n}:${new Date().toISOString().slice(0, 10)}` });
+      await audit(actor, "campaign.shortlist_ready", "campaign", id, { count: n, email: sent });
+      if (sent === "duplicate") return back(id, "err", "The client was already emailed about these creators today.");
+      if (sent !== "sent") return back(id, "err", "The email did not go out. Copy the link and send it yourself, then check Notifications.");
+      msg = `Emailed the client: ${n} creator${n === 1 ? "" : "s"} ready to review.`;
     } else if (action === "note") {
       await env.DB.prepare("UPDATE campaign_applications SET team_note=? WHERE id=? AND campaign_id=?").bind(String(fd.get("team_note") ?? "").trim().slice(0, 400) || null, String(fd.get("app") ?? ""), id).run();
       msg = "Note saved. The client sees it on the shortlist.";
@@ -317,6 +329,7 @@ export default async function Page({ params, searchParams }) {
           {k.share_token
             ? <div className="tr-copy"><code className="k">{origin}/shortlist/{k.share_token.slice(0, 8)}…</code><CopyButton url={`${origin}/shortlist/${k.share_token}`} /></div>
             : <form action={act}>{hidden("share")}<button className="btn plum">Create client link</button></form>}
+          {slTotal - slOk - slNo > 0 && k.client_email && <form action={act} style={{ marginTop: 8 }}>{hidden("ready")}<button className="btn plum">Email client: shortlist is ready</button></form>}
         </AsideCard>
         <AsideCard eyebrow={ai.engine === "ai" ? "AI read this brief" : "Read by keyword rules"} title="Who can see it">
           <div>{chips.length ? <Tags items={chips} max={10} /> : <span className="hint">No hard requirements, so every creator can see it.</span>}</div>

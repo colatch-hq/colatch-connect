@@ -16,6 +16,8 @@ export type Template =
   | 'referral_earned' | 'password_reset' | 'team_invite' | 'account_alert'
   | 'verify_email' | 'brand_welcome' | 'new_brand' | 'dispute_opened' | 'dispute_resolved'
   | 'contact_message'
+  // Deal steps the other side is waiting on (lib/net/dealflow.ts)
+  | 'terms_accepted' | 'terms_accepted_team' | 'work_can_start' | 'post_live_brand' | 'deal_cancelled' | 'refund_sent'
   // Scheduled reminders (lib/net/jobs.ts)
   | 'reminder_brand_unpaid' | 'reminder_brand_unpaid_team' | 'reminder_draft_due' | 'reminder_post_due' | 'reminder_payout_stuck'
   | 'usage_expiring' | 'usage_expired'
@@ -57,6 +59,12 @@ export function render(t: Template, p: Record<string, any>): Rendered {
     case 'dispute_opened': return { subject: `Dispute raised: ${p.title}`, text: `${p.by} raised a dispute on "${p.title}": ${p.reason}\n\n${p.detail || ''}\n\nReview it: ${u('/team/disputes')}` };
     case 'dispute_resolved': return { subject: `Dispute ${p.outcome}: ${p.title}`, text: `Hi ${p.name || 'there'},\n\nThe Colatch team ${p.outcome} the dispute on "${p.title}".\n\n${p.resolution || ''}${sign}` };
     case 'contact_message': return { subject: `Website message from ${String(p.name || 'someone').replace(/[\r\n]+/g, ' ')}`, text: `${p.who}\nName: ${p.name}\nEmail: ${p.email}\nPhone: ${p.phone || '-'}\n\n${p.message}\n\nReply to ${p.email}. Sent from the contact page.` };
+    case 'terms_accepted': return { subject: `${p.creator} accepted: ${p.title}`, text: `Hi ${p.name || 'there'},\n\n${p.creator} accepted the terms for "${p.title}". The next step is your payment. Work starts once we have received it.\n\nSee the amount and your campaign: ${u(`/shortlist/${p.token}`)}\n\nPlease pay only to the Colatch account details our team gives you. If anything looks different, call us before you pay.${sign}` };
+    case 'terms_accepted_team': return { subject: `Terms accepted, collect payment: ${p.title}`, text: `${p.creator} accepted the terms for "${p.title}". The brand payment is due now${p.total ? ` (quoted all-in: ${p.total})` : ''}.\n\nSend the payment details, then record the payment here: ${u(`/team/deals/${p.dealId}`)}` };
+    case 'work_can_start': return { subject: `The brand has paid, you can start: ${p.title}`, text: `Hi ${p.name || 'there'},\n\nThe brand's payment for "${p.title}" has reached Colatch, so you can start work. Send your draft here when it is ready: ${u(`/creator/deals/${p.dealId}`)}\n\nPlease don't post before the draft is approved.${sign}` };
+    case 'post_live_brand': return { subject: `Your post is live: ${p.creator}`, text: `Hi ${p.name || 'there'},\n\n${p.creator}'s post for "${p.title}" is live and our team has checked it:\n${p.postUrl}\n\nSee it on your campaign page and sign it off: ${u(`/shortlist/${p.token}`)}${sign}` };
+    case 'deal_cancelled': return { subject: `Deal cancelled: ${p.title}`, text: `Hi ${p.name || 'there'},\n\n${p.forBrand ? `The booking with ${p.creator} for "${p.title}" has been cancelled.${p.refundDue ? ' Your payment for it will be refunded, and we will email you the bank reference once it is sent.' : ''}\n\nYour campaign: ${u(`/shortlist/${p.token}`)}` : `Your deal for "${p.title}" has been cancelled. Please don't shoot or post anything for it.\n\nYour briefs: ${u('/creator')}`}\n\nQuestions? Reply to this email.${sign}` };
+    case 'refund_sent': return { subject: `Refund sent: ${p.amount}`, text: `Hi ${p.name || 'there'},\n\nWe sent your refund of ${p.amount} for "${p.title}" (${p.creator}). Bank reference (UTR): ${p.utr}.${sign}` };
     case 'account_alert': return { subject: p.subject || 'Colatch account alert', text: `${p.text || ''}${sign}` };
     // Scheduled reminders (lib/net/jobs.ts). Each is sent once per deal and date.
     case 'reminder_brand_unpaid': return { subject: `Payment pending: ${p.title}`, text: `Hi ${p.name || 'there'},\n\nThe creator accepted the terms for "${p.title}" ${p.days} day${Number(p.days) === 1 ? '' : 's'} ago. Work starts once your payment is received, so the post date doesn't slip.\n\nPayment details and your campaign: ${u(`/shortlist/${p.token}`)}\n\nAlready paid? Reply with the bank reference (UTR) and we'll match it.${sign}` };

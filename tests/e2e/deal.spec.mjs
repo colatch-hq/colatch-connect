@@ -78,6 +78,11 @@ test("full deal: apply → shortlist → deal → accept → fund → draft → 
   await ok(tm, "Shortlisted");
   expect((await q("SELECT COUNT(*)::int n FROM creator_deals WHERE campaign_id=$1", campaign.id))[0].n).toBe(0);
 
+  // The team tells the client the shortlist is ready (no email provider here, so it says so, and the message is kept).
+  await tm.getByRole("button", { name: "Email client: shortlist is ready" }).click();
+  await expect(tm.locator(".note.bad, .note.err").first()).toContainText(/did not go out/);
+  expect((await q("SELECT COUNT(*)::int n FROM notifications WHERE template='shortlist_ready' AND to_address=$1", `brand-${run}@e2e-brand.example`))[0].n).toBe(1);
+
   // Team makes the deal explicitly.
   await tm.locator("tr", { hasText: creator.handle }).getByRole("button", { name: "Create deal" }).click();
   await expect(tm).toHaveURL(/\/team\/deals\//);

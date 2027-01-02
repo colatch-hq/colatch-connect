@@ -191,3 +191,25 @@ test("auto-approve fired twice at once approves once", async () => {
   const n = await db.prepare("SELECT COUNT(*) AS n FROM deal_events WHERE deal_id=? AND kind='approved'").bind(x.dealId).first();
   assert.equal(n.n, 1);
 });
+
+test("each side is told when it is their turn: accepted, paid, live, cancelled, refunded", async () => {
+  const told = async (dealId) => (await db.prepare("SELECT template, to_kind, payload::text AS p FROM notifications WHERE payload->>'dealId' = ? ORDER BY id").bind(dealId).all()).results;
+  const withEmail = async (x) => db.prepare("INSERT INTO creator_accounts (id, creator_id, email, password_hash, salt) VALUES (?,?,?,?,?)").bind(id("acc"), x.creatorId, `${x.creatorId}@creator.test`, "x", "x").run();
+  const has = (rows, t, k) => rows.filter((r) => r.template === t && r.to_kind === k).length;
+
+  const a = await makeDeal(); await withEmail(a);
+  await runToReleased(a);
+  let rows = await told(a.dealId);
+  for (const [t, k] of [["terms_accepted", "brand"], ["terms_accepted_team", "team"], ["work_can_start", "creator"], ["post_live_brand", "brand"]]) assert.equal(has(rows, t, k), 1, `${t} to ${k}`);
+
+  const b = await makeDeal(); await withEmail(b);
+  await transition(b.dealId, "accept_terms", b.creator);
+  await transition(b.dealId, "record_funding", finance, { amount: "23540", reference: "BRANDUTR9" + b.dealId.slice(-5) });
+  await transition(b.dealId, "cancel", admin, { reason: "private internal reason" });
+  await transition(b.dealId, "record_refund", finance, { amount: "23540", utr: ("REFUND" + b.dealId.slice(-6)).toUpperCase() });
+  rows = await told(b.dealId);
+  assert.equal(has(rows, "deal_cancelled", "creator"), 1);
+  assert.equal(has(rows, "deal_cancelled", "brand"), 1);
+  assert.equal(has(rows, "refund_sent", "brand"), 1);
+  assert.ok(!rows.some((r) => r.p.includes("private internal reason")), "the team's reason is never emailed");
+});
